@@ -132,10 +132,18 @@ final class BoneSearchController {
                     if (mAnimatingShow) {
                         mSawKeyboard = true;
                         BoneSuggestions.clearKeyboardHiddenByScroll();
+                        cancelPendingSuggestionsTxListener();
                         mControls.setVisibility(View.VISIBLE);
                         mControls.setAlpha(1f);
                         mToolbar.setVisibility(View.VISIBLE);
                         mToolbar.setAlpha(1f);
+                        if (mSearchBackdrop != null && mSearchBackdropActive) {
+                            mSearchBackdrop.setAlpha(1f);
+                        }
+                        View suggestions = suggestionsView();
+                        if (suggestions != null) {
+                            suggestions.setAlpha(1f);
+                        }
                         mToolbar.postDelayed(mFallbackOpen, ANIM_WATCHDOG_MS);
                     }
                 }
@@ -158,7 +166,13 @@ final class BoneSearchController {
                     if (mAnimatingShow) {
                         if (suggestions != null) {
                             suggestions.setTranslationY(-liftAboveNav);
-                            suggestions.setAlpha(Math.min(1f, frac * 1.5f));
+                            // Keep suggestions opaque throughout the IME rise: upstream makes
+                            // OmniboxSuggestionsContainer visible at alpha=1 before onProgress
+                            // starts, so fading from frac=0 blinks it out for 1-2 frames.
+                            suggestions.setAlpha(1f);
+                        }
+                        if (mSearchBackdrop != null && mSearchBackdropActive) {
+                            mSearchBackdrop.setAlpha(1f);
                         }
                         mToolbar.setAlpha(1f);
                         mChromeView.setSearchProgressImmediate(1f);
@@ -431,14 +445,13 @@ final class BoneSearchController {
                 BoneImeSync.clearOverride(mControls);
                 BoneImeSync.refresh(mControls);
                 mToolbar.post(() -> BoneImeSync.refresh(mControls));
-                View suggestions = suggestionsView();
-                if (suggestions != null) {
-                    suggestions.setTranslationY(0f);
-                    suggestions.setAlpha(1f);
-                }
+                resetSuggestionsImmediate();
             } else {
                 BoneImeSync.refresh(mControls);
                 mToolbar.post(() -> BoneImeSync.refresh(mControls));
+                if (!mAnimatingIme) {
+                    resetSuggestionsImmediate();
+                }
                 mToolbar.removeCallbacks(mFallbackOpen);
                 mToolbar.postDelayed(mFallbackOpen, FALLBACK_OPEN_MS);
             }
@@ -557,8 +570,9 @@ final class BoneSearchController {
     }
 
     private void resetSuggestionsAfterRelayout(View suggestions) {
-        clearPendingSuggestionsTx();
+        cancelPendingSuggestionsTxListener();
         if (Math.abs(suggestions.getTranslationY()) < 0.5f) return;
+        mSuggestions = suggestions;
         mPendingResetTx =
                 (v, l, t, r, b, ol, ot, or, ob) -> {
                     if ((b - t) != (ob - ot)) clearPendingSuggestionsTx();
@@ -568,20 +582,36 @@ final class BoneSearchController {
         mToolbar.postDelayed(mForceResetSuggestionsTx, 60);
     }
 
-    private void clearPendingSuggestionsTx() {
+    private void cancelPendingSuggestionsTxListener() {
         mToolbar.removeCallbacks(mForceResetSuggestionsTx);
-        if (mSuggestions != null) {
-            if (mPendingResetTx != null) {
-                mSuggestions.removeOnLayoutChangeListener(mPendingResetTx);
-            }
-            mSuggestions.setTranslationY(0f);
+        if (mSuggestions != null && mPendingResetTx != null) {
+            mSuggestions.removeOnLayoutChangeListener(mPendingResetTx);
         }
         mPendingResetTx = null;
+    }
+
+    private void clearPendingSuggestionsTx() {
+        cancelPendingSuggestionsTxListener();
+        if (mSuggestions != null) {
+            mSuggestions.setTranslationY(0f);
+        }
     }
 
     private @Nullable View suggestionsView() {
         if (mSuggestions != null && mSuggestions.isAttachedToWindow()) {
             return mSuggestions;
+        }
+        // Fast path: OmniboxSuggestionsContainer is a direct sibling of mControls inside
+        // CoordinatorLayout. Checking siblings avoids a 120ms negative-cache miss right after
+        // AsyncViewStub inflates it on the first search open.
+        if (mControls.getParent() instanceof ViewGroup parent) {
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                View child = parent.getChildAt(i);
+                if (child instanceof OmniboxSuggestionsContainer) {
+                    mSuggestions = child;
+                    return child;
+                }
+            }
         }
         long now = SystemClock.uptimeMillis();
         if (now - mLastSuggestionsScanMs < SUGGESTIONS_LOOKUP_RETRY_MS) {
