@@ -1,5 +1,5 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/BrowserControlsManager.java b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/BrowserControlsManager.java
-index 9acbb0dcf6cb0879dbeee43b673a832342599b7b..7eb33026eead6001f2fee05dc0241cb5f4d5f308 100644
+index 0303316f56b5431d8a94733cf4d42103b3e216d3..a55fca143e3f0a2496b06ce017a99fa745b593dd 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/BrowserControlsManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/BrowserControlsManager.java
 @@ -24,6 +24,7 @@ import org.chromium.base.supplier.ObservableSuppliers;
@@ -10,7 +10,7 @@ index 9acbb0dcf6cb0879dbeee43b673a832342599b7b..7eb33026eead6001f2fee05dc0241cb5
  import org.chromium.build.annotations.EnsuresNonNullIf;
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.NullUnmarked;
-@@ -404,6 +405,15 @@ public class BrowserControlsManager implements ActivityStateListener, BrowserCon
+@@ -448,6 +449,15 @@ public class BrowserControlsManager implements ActivityStateListener, BrowserCon
  
      @Override
      public float getBrowserControlHiddenRatio() {

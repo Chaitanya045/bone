@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
-index 3517f14823256b7252f4dc0c3bf61c4f18166ac1..0e35ed3c43f0cc4c1b9580089ad9c8761c7fdc0f 100644
+index da7cf21ca697d7488bb01d7be9cca8d639318bdc..23c3cb7b876ad0ab21c03a78dd9ad35f39712793 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarOverlayCoordinator.java
 @@ -11,6 +11,7 @@ import org.chromium.base.Callback;
@@ -10,7 +10,7 @@ index 3517f14823256b7252f4dc0c3bf61c4f18166ac1..0e35ed3c43f0cc4c1b9580089ad9c876
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.browser.browser_controls.BrowserControlsOffsetTagsInfo;
-@@ -170,6 +171,7 @@ public class TopToolbarOverlayCoordinator implements SceneOverlay {
+@@ -192,6 +193,7 @@ public class TopToolbarOverlayCoordinator implements SceneOverlay {
  
      @Override
      public boolean isSceneOverlayTreeShowing() {

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index ff67d9b69d9027e5723cc6fc86dd67bbf27fd581..34265786a38cb30c960bd90d8b155c64c466bf6e 100644
+index 0a69955f0619d1f7c451d03d4534cab7f30c904b..48116acb6c7f6fb1492e5f637aeab4c49ad8c1be 100644
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 @@ -6,6 +6,7 @@
@@ -10,7 +10,7 @@ index ff67d9b69d9027e5723cc6fc86dd67bbf27fd581..34265786a38cb30c960bd90d8b155c64
  #include "build/build_config.h"
  #include "build/buildflag.h"
  #include "chrome/browser/actor/actor_navigation_throttle.h"
-@@ -443,6 +444,7 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -442,6 +443,7 @@ void CreateAndAddChromeThrottlesForNavigation(
        ChromePolicyBlocklistServiceFactory::GetForProfile(
            Profile::FromBrowserContext(context)),
        SafeSearchFactory::GetForBrowserContext(context)));

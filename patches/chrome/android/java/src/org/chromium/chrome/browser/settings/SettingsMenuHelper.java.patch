@@ -1,5 +1,5 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/SettingsMenuHelper.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/SettingsMenuHelper.java
-index 61285005535d1cf19f74668b2681e71215f0c0ed..42aa27c5dc36cccf2b71925e5260e01a2fb9ca9d 100644
+index f12acb7a7f1fb54911e1bfd7d7d3d67cccf42ace..c6e6621bf83063d236ac6e32b8cacf307da08a5e 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/settings/SettingsMenuHelper.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/SettingsMenuHelper.java
 @@ -27,6 +27,7 @@ import androidx.fragment.app.Fragment;
@@ -10,12 +10,13 @@ index 61285005535d1cf19f74668b2681e71215f0c0ed..42aa27c5dc36cccf2b71925e5260e01a
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.R;
-@@ -102,7 +103,7 @@ public class SettingsMenuHelper {
-      * @param delegate The Delegate to provide the host state.
-      */
+@@ -104,7 +105,8 @@ public class SettingsMenuHelper {
      public static void onPrepareOptionsMenu(Menu menu, Delegate delegate) {
--        if (delegate.isShownInTab()) {
-+        if (delegate.isShownInTab() || BoneSettings.hidesHelp()) {
+         SettingsSearchCoordinator searchCoordinator = delegate.getSearchCoordinator();
+         if (delegate.isShownInTab()
+-                || (searchCoordinator != null && searchCoordinator.isSearchOpen())) {
++                || (searchCoordinator != null && searchCoordinator.isSearchOpen())
++                || BoneSettings.hidesHelp()) {
              removeHelpMenuItems(menu);
          }
          for (int i = 0; i < menu.size(); i++) {

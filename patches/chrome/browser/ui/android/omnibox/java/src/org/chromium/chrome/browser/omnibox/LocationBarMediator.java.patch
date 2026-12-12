@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
-index 149de9b1634a9f77041c1881d2d800725999c450..e3db606fb2371f475e6e0dd30a8cc6cb5226f52e 100644
+index 2ecedc6865ef1ce13d22a25ebde2d80a8181652c..01454b357eed93587655fd989960b77fe61dbded 100644
 --- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
 +++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
-@@ -53,6 +53,7 @@ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
+@@ -54,6 +54,7 @@ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
  import org.chromium.base.task.PostTask;
  import org.chromium.base.task.TaskTraits;
  import org.chromium.base.ui.KeyboardUtils;
@@ -10,7 +10,7 @@ index 149de9b1634a9f77041c1881d2d800725999c450..e3db606fb2371f475e6e0dd30a8cc6cb
  import org.chromium.build.annotations.EnsuresNonNullIf;
  import org.chromium.build.annotations.Initializer;
  import org.chromium.build.annotations.NullMarked;
-@@ -908,7 +909,8 @@ public class LocationBarMediator
+@@ -918,7 +919,8 @@ public class LocationBarMediator
      }
  
      /*package */ void showUrlBarCursorWithoutFocusAnimations() {
@@ -20,13 +20,13 @@ index 149de9b1634a9f77041c1881d2d800725999c450..e3db606fb2371f475e6e0dd30a8cc6cb
  
          // Verify if Hardware keyboard still requests Software keyboard (IME) to be used.
          // If that happens, suppress early focus to take Software keyboard out of the way.
-@@ -3015,7 +3017,8 @@ public class LocationBarMediator
+@@ -3049,7 +3051,8 @@ public class LocationBarMediator
          suspendInput();
  
          // Restore the saved tab state.
 -        FuseboxSessionState state = FuseboxSessionState.from(mLocationBarDataProvider);
 +        FuseboxSessionState state = // Bone: drop suspended search sessions on tab switch.
 +                BoneOmnibox.sessionToRestore(previousTab, mLocationBarDataProvider, mIsTablet);
-         if (state != null && state.isSessionActive()) {
-             AutocompleteInput input = state.getAutocompleteInput();
-             input.setFocusReason(OmniboxFocusReason.LOCATION_BAR_STATE_RESTORATION);
+         // Input retained across tab switches is assumed to be the user's own. Initial text that was
+         // never edited is instead a rendering of the page the session started on, so it must not
+         // be restored once the tab shows a different page. End such a session and let the

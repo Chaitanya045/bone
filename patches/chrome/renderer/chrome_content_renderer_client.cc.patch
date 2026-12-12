@@ -1,5 +1,5 @@
 diff --git a/chrome/renderer/chrome_content_renderer_client.cc b/chrome/renderer/chrome_content_renderer_client.cc
-index 52f120d73c45b9a7be1486e8c9c5de5cbf4e1a05..1a0719bfa181fa922196e573a46be0d6d28ebf11 100644
+index 47833d707e822dc4f0f13dbbc77cc4a93f9458f7..757dfc91f5843b9f93d85dd14657c5961ff478be 100644
 --- a/chrome/renderer/chrome_content_renderer_client.cc
 +++ b/chrome/renderer/chrome_content_renderer_client.cc
 @@ -30,6 +30,7 @@
@@ -10,7 +10,7 @@ index 52f120d73c45b9a7be1486e8c9c5de5cbf4e1a05..1a0719bfa181fa922196e573a46be0d6
  #include "build/branding_buildflags.h"
  #include "build/build_config.h"
  #include "chrome/common/buildflags.h"
-@@ -652,6 +653,7 @@ void ChromeContentRendererClient::ExposeInterfacesToBrowser(
+@@ -677,6 +678,7 @@ void ChromeContentRendererClient::ExposeInterfacesToBrowser(
  
  void ChromeContentRendererClient::RenderFrameCreated(
      content::RenderFrame* render_frame) {
@@ -18,7 +18,7 @@ index 52f120d73c45b9a7be1486e8c9c5de5cbf4e1a05..1a0719bfa181fa922196e573a46be0d6
    ChromeRenderFrameObserver* render_frame_observer =
        new ChromeRenderFrameObserver(render_frame, web_cache_impl_.get());
    service_manager::BinderRegistry* registry = render_frame_observer->registry();
-@@ -1510,6 +1512,7 @@ ChromeContentRendererClient::CreateSpeechRecognitionClient(
+@@ -1543,6 +1545,7 @@ ChromeContentRendererClient::CreateSpeechRecognitionClient(
  
  void ChromeContentRendererClient::RunScriptsAtDocumentStart(
      content::RenderFrame* render_frame) {

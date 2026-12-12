@@ -1,8 +1,8 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
-index be9c9323036fd72d22c20e1e526e74f0040eb857..1fb52e529461d20867cacc48fd7b942749c2eaf3 100644
+index eff2e1a2f9345a37e4ad0f23649d48862315425f..6ee6968c4f5f54796f5c7a3470e0ca1ac9749d51 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
-@@ -15,6 +15,7 @@ import androidx.annotation.VisibleForTesting;
+@@ -14,6 +14,7 @@ import androidx.annotation.VisibleForTesting;
  
  import org.chromium.base.Callback;
  import org.chromium.base.supplier.NonNullObservableSupplier;
@@ -10,18 +10,14 @@ index be9c9323036fd72d22c20e1e526e74f0040eb857..1fb52e529461d20867cacc48fd7b9427
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.cc.input.BrowserControlsState;
-@@ -375,11 +376,9 @@ public class StaticLayout extends Layout {
+@@ -347,7 +348,9 @@ public class StaticLayout extends Layout {
+         // May be called when inactive. Prevent this from updating until the layout is shown.
          if (!isActive()) return;
  
-         // Check if we can use the live texture as frozen or native pages don't support live layer.
--        if (useLiveTexture) {
--            updateCacheVisibleIdsAndPrimary(Collections.emptyList(), tabId);
--        } else {
--            updateCacheVisibleIdsAndPrimary(Collections.singletonList(tabId), tabId);
--        }
+-        updateCacheVisibleIdsAndPrimary(Collections.emptyList(), tabId);
 +        // Bone: keep immediate neighbour tabs in visible_ids_ so GPU cache stays warm for swipes.
 +        updateCacheVisibleIdsAndPrimary(
-+                BoneThumbnails.visibleIds(mTabModelSelector, tabId, useLiveTexture), tabId);
++                BoneThumbnails.visibleIds(mTabModelSelector, tabId, true), tabId);
      }
  
      private void setStaticTab(Tab tab) {

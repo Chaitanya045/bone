@@ -1,5 +1,5 @@
 diff --git a/chrome/renderer/BUILD.gn b/chrome/renderer/BUILD.gn
-index 00fb18e0d1bf9ee3c1d24075472727bd3adefe01..3839cbc7baa32acccae719f8a83a78f3fbf5bc5e 100644
+index 82b19e97e4cbc4ddbc1daa8b435445eacf087592..e0dd767480befa5ebca8b39f91f209d823f82324 100644
 --- a/chrome/renderer/BUILD.gn
 +++ b/chrome/renderer/BUILD.gn
 @@ -128,6 +128,7 @@ static_library("renderer") {

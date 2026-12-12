@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
-index 930a043232053b81e7034990671ee8c887b498a6..8ff96843f45a6c69aa3f7717794a317f6e6855d7 100644
+index 0d9dbcebe77646e3ea6e889168631321abf719b6..419b1e4d717bc4a11151b7eb8e3adf0f2e61a504 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
-@@ -47,6 +47,7 @@ import org.chromium.base.supplier.NullableObservableSupplier;
+@@ -48,6 +48,7 @@ import org.chromium.base.supplier.NullableObservableSupplier;
  import org.chromium.base.supplier.ObservableSuppliers;
  import org.chromium.base.supplier.OneshotSupplier;
  import org.chromium.base.supplier.SettableNonNullObservableSupplier;
@@ -10,7 +10,7 @@ index 930a043232053b81e7034990671ee8c887b498a6..8ff96843f45a6c69aa3f7717794a317f
  import org.chromium.build.annotations.Initializer;
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
-@@ -426,6 +427,7 @@ public class ToolbarControlContainer extends OptimizedFrameLayout
+@@ -473,6 +474,7 @@ public class ToolbarControlContainer extends OptimizedFrameLayout
  
      @Override
      public void setVisibility(int visibility) {
@@ -18,7 +18,7 @@ index 930a043232053b81e7034990671ee8c887b498a6..8ff96843f45a6c69aa3f7717794a317f
          mMidVisibilityToggle = true;
          super.setVisibility(visibility);
          mMidVisibilityToggle = false;
-@@ -957,6 +959,7 @@ public class ToolbarControlContainer extends OptimizedFrameLayout
+@@ -1008,6 +1010,7 @@ public class ToolbarControlContainer extends OptimizedFrameLayout
          }
  
          private boolean isCapturingDisabled() {

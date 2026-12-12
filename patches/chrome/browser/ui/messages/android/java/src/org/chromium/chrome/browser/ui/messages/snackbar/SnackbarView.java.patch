@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
-index 1d5aa0c3691351289950015c780c93e96027a0a8..e46e3942c04c6894c6649f1c1f56b6493f48cb44 100644
+index 713a12178a6a188491485ad63b6ba9155286ab81..dcb9fe914eac417f4bb7ca5f3cd07ab28e35ca24 100644
 --- a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
 +++ b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
 @@ -31,6 +31,7 @@ import androidx.core.view.ViewCompat;
@@ -10,7 +10,7 @@ index 1d5aa0c3691351289950015c780c93e96027a0a8..e46e3942c04c6894c6649f1c1f56b649
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarSwipeHandler.Delegate;
-@@ -275,6 +276,13 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+@@ -281,6 +282,13 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
       */
      void adjustViewPosition() {
          FrameLayout.LayoutParams lp = getLayoutParams();
@@ -24,7 +24,7 @@ index 1d5aa0c3691351289950015c780c93e96027a0a8..e46e3942c04c6894c6649f1c1f56b649
          int targetWidth = Math.min(mMaxWidth, mParent.getWidth() - 2 * mSnackbarMargin);
          boolean isFullscreen = mIsFullscreenSupplier.get();
          int keyboardHeight =
-@@ -484,6 +492,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+@@ -490,6 +498,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
          } else {
              mProfileImageView.setVisibility(View.GONE);
          }

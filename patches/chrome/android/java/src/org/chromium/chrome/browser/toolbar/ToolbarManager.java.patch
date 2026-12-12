@@ -1,8 +1,8 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
-index 4de5939da4edaac599cb5a03fbcaa77c7dea4b71..7e271f858bcaa745f74c9e825258652e6bf74b1e 100644
+index b41d0b7acb6bb80cde959cbc415a52306e05893c..0490308deaaedee4954e81bc1cd0b076668a35f1 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
-@@ -60,6 +60,7 @@ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
+@@ -59,6 +59,7 @@ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
  import org.chromium.base.supplier.SettableNonNullObservableSupplier;
  import org.chromium.base.supplier.SettableNullableObservableSupplier;
  import org.chromium.base.supplier.SupplierUtils;
@@ -10,7 +10,7 @@ index 4de5939da4edaac599cb5a03fbcaa77c7dea4b71..7e271f858bcaa745f74c9e825258652e
  import org.chromium.build.annotations.MonotonicNonNull;
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
-@@ -2567,7 +2568,7 @@ public class ToolbarManager
+@@ -2561,7 +2562,7 @@ public class ToolbarManager
  
      /** Enable the bottom controls. */
      public void enableBottomControls() {

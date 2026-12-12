@@ -11,7 +11,6 @@
 #include "chrome/browser/android/compositor/layer/content_layer.h"
 #include "chrome/browser/android/compositor/tab_content_manager.h"
 #include "ui/gfx/geometry/point_f.h"
-#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/geometry/transform.h"
@@ -100,12 +99,10 @@ void BoneSwitcherSceneLayer::PutCard(JNIEnv* env,
   // unless the id was registered as visible; the layout says when it was not.
   card.content->layer()->SetHideLayerAndSubtree(!has_content);
   if (has_content) {
-    card.content->SetProperties(tab_id, can_use_live_layer,
-                                can_use_live_layer ? 0.0f : 1.0f,
-                                /*should_override_content_alpha=*/false,
-                                /*content_alpha_override=*/1.0f,
-                                /*saturation=*/1.0f, /*should_clip=*/false,
-                                gfx::Rect());
+    card.content->SetProperties(
+        tab_id, /*can_use_thumbnail=*/true,
+        can_use_live_layer ? tab_content_manager_->GetLiveLayer(tab_id)
+                           : nullptr);
   }
 
   layer()->AddChild(card.clip);

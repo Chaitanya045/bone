@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 5386c5281d85247270dedcfe6f7b78a38646b7fb..f61691a9137f8fab98b3b5be06c66e5dd72f9bcb 100644
+index b2a20a729e8ccc1cb85e9fa0391d15e8dc605d47..a549111f0955875a9ad5073d03f0b182497779ed 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1045,6 +1045,7 @@ source_set("core") {
+@@ -1050,6 +1050,7 @@ source_set("core") {
    deps = [
      ":active_use_util",
      ":after_startup_task_utils",

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 2437a87460c0861438e737e62f55cfea984c5958..9c42fd37998236922545622d5efd5d0043d305d6 100644
+index 3e90c02af7d76a1e24a8214ff2ec73f1eaafa316..4b4a3db62e5ff6afaf753b4be0542b8602fcc8c1 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -55,6 +55,7 @@
@@ -10,7 +10,7 @@ index 2437a87460c0861438e737e62f55cfea984c5958..9c42fd37998236922545622d5efd5d00
  #include "build/android_buildflags.h"
  #include "build/branding_buildflags.h"
  #include "build/build_config.h"
-@@ -1609,6 +1610,7 @@ ChromeContentBrowserClient::ChromeContentBrowserClient() {
+@@ -1733,6 +1734,7 @@ ChromeContentBrowserClient::ChromeContentBrowserClient() {
  
    extra_parts_.push_back(
        std::make_unique<ChromeContentBrowserClientPerformanceManagerPart>());
@@ -18,7 +18,7 @@ index 2437a87460c0861438e737e62f55cfea984c5958..9c42fd37998236922545622d5efd5d00
  }
  
  ChromeContentBrowserClient::~ChromeContentBrowserClient() {
-@@ -6985,6 +6987,8 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -7064,6 +7066,8 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
      bool is_for_network_service) {

@@ -1,8 +1,8 @@
 diff --git a/build/android/gyp/apkbuilder.py b/build/android/gyp/apkbuilder.py
-index caf962fd5e45b3e6d7e4cbd1207218ee77255015..807ac784f32922652d07b92adca5dd0478cb4fc3 100755
+index 6ca8d4028e916ffba4199404cb13fb51cf5c5447..47d6a4d7e8ca632d7ef32cc11a23c1b510edef70 100755
 --- a/build/android/gyp/apkbuilder.py
 +++ b/build/android/gyp/apkbuilder.py
-@@ -65,7 +65,7 @@ _LIB_PAGE_ALIGNMENT = 0x4000
+@@ -66,7 +66,7 @@ _LIB_PAGE_ALIGNMENT = 0x4000
  
  # Optimize for speed rather than size. Shipped artifacts are built from app
  # bundles, where bundletool handles compression.

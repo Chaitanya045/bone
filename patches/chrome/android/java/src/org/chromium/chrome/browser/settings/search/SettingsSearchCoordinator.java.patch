@@ -1,8 +1,8 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/search/SettingsSearchCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/search/SettingsSearchCoordinator.java
-index 09e5953252ccb7cd48b8680cea12909a130ee7ef..a7ba0907de52279a484dc19d42f6d1b94d9b8ef8 100644
+index fe128e38f4199c05d6b8d627ecdac23da56a310c..2f6484ae6d360f43e71a44ef7461578b8c281020 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/settings/search/SettingsSearchCoordinator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/search/SettingsSearchCoordinator.java
-@@ -63,6 +63,7 @@ import org.chromium.base.Log;
+@@ -62,6 +62,7 @@ import org.chromium.base.Log;
  import org.chromium.base.metrics.RecordHistogram;
  import org.chromium.base.supplier.MonotonicObservableSupplier;
  import org.chromium.base.ui.KeyboardUtils;
@@ -10,7 +10,7 @@ index 09e5953252ccb7cd48b8680cea12909a130ee7ef..a7ba0907de52279a484dc19d42f6d1b9
  import org.chromium.build.annotations.Initializer;
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
-@@ -1227,6 +1228,7 @@ public class SettingsSearchCoordinator
+@@ -1229,6 +1230,7 @@ public class SettingsSearchCoordinator
          AccessibilitySettings.updateDynamicPreferences(
                  context, new ChromeAccessibilitySettingsDelegate(profile), indexData);
  

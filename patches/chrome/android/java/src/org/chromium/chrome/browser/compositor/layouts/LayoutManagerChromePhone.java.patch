@@ -1,8 +1,8 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChromePhone.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChromePhone.java
-index 0e91b2d646ff0c5fb9389e2723f2cbd70e258610..c27fcea81dbdea13c467b44631e47933320bca17 100644
+index 7f1cfd9806409f042dd9a339db1641d42b3fcd81..e7a38224aed30fc361313cf0f915ff9c289e4215 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChromePhone.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChromePhone.java
-@@ -154,10 +154,11 @@ public class LayoutManagerChromePhone extends LayoutManagerChrome {
+@@ -151,10 +151,11 @@ public class LayoutManagerChromePhone extends LayoutManagerChrome {
      @Override
      protected void tabClosed(int id, int nextId, boolean incognito, boolean tabRemoved) {
          boolean showOverview = nextId == Tab.INVALID_TAB_ID;
@@ -16,7 +16,7 @@ index 0e91b2d646ff0c5fb9389e2723f2cbd70e258610..c27fcea81dbdea13c467b44631e47933
                  setNextLayout(getLayoutForType(LayoutType.HUB), true);
              } else {
                  super.tabClosed(id, nextId, incognito, tabRemoved);
-@@ -176,7 +177,7 @@ public class LayoutManagerChromePhone extends LayoutManagerChrome {
+@@ -173,7 +174,7 @@ public class LayoutManagerChromePhone extends LayoutManagerChrome {
              // smoothly.
              getActiveLayout().onTabCreating(sourceId);
          } else if (animationsEnabled()) {

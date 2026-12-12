@@ -1,5 +1,5 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java b/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
-index 98d113cea8a34408cc19cf11c8ea9f7a22631871..50a966ca5fad30c0cc06cfb255fe90df2f332779 100644
+index d191ff6706f1b0552bd358e4f7bd68b174b6a435..85f9f8a35c8a28c2db73f05e2586978c9200dfba 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
 @@ -28,6 +28,7 @@ import org.chromium.base.supplier.MonotonicObservableSupplier;
@@ -10,7 +10,7 @@ index 98d113cea8a34408cc19cf11c8ea9f7a22631871..50a966ca5fad30c0cc06cfb255fe90df
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.R;
-@@ -298,6 +299,11 @@ public class NativePageFactory {
+@@ -299,6 +300,11 @@ public class NativePageFactory {
                          mEdgeToEdgeControllerSupplier);
              }
  

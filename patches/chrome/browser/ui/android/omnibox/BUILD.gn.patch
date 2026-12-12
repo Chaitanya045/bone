@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/android/omnibox/BUILD.gn b/chrome/browser/ui/android/omnibox/BUILD.gn
-index f4a19f055a712d222d199f0c0bd3ba8266767ce5..4fff224da109416ea3b12a8f0a1aa578db8c6c8c 100644
+index 664b3a8008dd96c718d389bbe6781f7da590a84a..1e826a97c4d07b7c3321a7bd1115302ec799d566 100644
 --- a/chrome/browser/ui/android/omnibox/BUILD.gn
 +++ b/chrome/browser/ui/android/omnibox/BUILD.gn
-@@ -230,6 +230,8 @@ android_library("java") {
+@@ -232,6 +232,8 @@ android_library("java") {
      "java/src/org/chromium/chrome/browser/omnibox/voice/VoicePlateIntegration.java",
      "java/src/org/chromium/chrome/browser/omnibox/voice/VoiceRecognitionHandler.java",
      "java/src/org/chromium/chrome/browser/omnibox/voice/VoiceRecognitionIntentHandler.java",

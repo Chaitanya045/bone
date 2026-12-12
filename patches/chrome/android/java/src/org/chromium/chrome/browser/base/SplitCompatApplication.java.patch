@@ -1,11 +1,11 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java b/chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java
-index 19c3b81b7e579d659501d7db7e1774737a45c337..8766d9ebeeb47ef3832fd1953b4f9dbcf2a948b3 100644
+index 30262a90751fa8b9002a117c04ffb883418bacf0..c159b6f7afcbd35ec4952c9070fb944fc382b18b 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java
-@@ -234,6 +234,11 @@ public class SplitCompatApplication extends Application {
-             if (AppLocaleUtils.shouldUseSystemManagedLocale()) {
-                 AppLocaleUtils.maybeMigrateOverrideLanguage();
-             }
+@@ -241,6 +241,11 @@ public class SplitCompatApplication extends Application {
+             // performBrowserProcessPreloading(). Otherwise ANRs in this function will not be
+             // reported.
+             setProcessStateSummaryForAnrs(versionName);
 +            // Bone: moved up from the end of attachBaseContext(), browser process only, so feature
 +            // switches the hook appends exist before performBrowserProcessPreloading() creates the
 +            // native feature list (non-Chrome-branded builds create it there).
@@ -14,7 +14,7 @@ index 19c3b81b7e579d659501d7db7e1774737a45c337..8766d9ebeeb47ef3832fd1953b4f9dbc
              performBrowserProcessPreloading(context);
          }
  
-@@ -281,11 +286,6 @@ public class SplitCompatApplication extends Application {
+@@ -288,11 +293,6 @@ public class SplitCompatApplication extends Application {
              CustomAssertionHandler.installPreNativeHandler(factory);
          }
  

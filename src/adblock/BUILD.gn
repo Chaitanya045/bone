@@ -37,12 +37,12 @@ source_set("adblock") {
     ":features",
     ":list_state",
     "//base",
+    "//bone/adblock/data:lists",
     "//content/public/browser",
   ]
   deps = [
     ":list_preprocessor",
     "//bone/adblock/common:mojom",
-    "//bone/adblock/data:lists",
     "//bone/third_party/brave/adblock_cxx",
     "//bone/third_party/brave/adblock_stub_response",
     "//bone/third_party/brave/cosmetic_filters:scriptlet_constants",
@@ -73,11 +73,11 @@ source_set("list_state") {
     "list_state.cc",
     "list_state.h",
   ]
-  public_deps = [ "//base" ]
-  deps = [
+  public_deps = [
+    "//base",
     "//bone/adblock/data:lists",
-    "//chrome/common:constants",
   ]
+  deps = [ "//chrome/common:constants" ]
 }
 
 # Hostile state.json and marker files. A plain executable, not a test APK:

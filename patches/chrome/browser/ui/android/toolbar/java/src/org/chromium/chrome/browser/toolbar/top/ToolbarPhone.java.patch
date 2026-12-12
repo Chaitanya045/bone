@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
-index 5c44a566850c64fa6884a250811a01e275ddc16c..a8465b303ca3cf543cfe7e43e66c8134587c92a1 100644
+index 0ff82a394de7859b348e7d3ecc46bd0c20f26b58..99c61f57c73a50cfa6f9298b872f5f605be730df 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
 @@ -60,6 +60,7 @@ import org.chromium.base.TraceEvent;
@@ -10,7 +10,7 @@ index 5c44a566850c64fa6884a250811a01e275ddc16c..a8465b303ca3cf543cfe7e43e66c8134
  import org.chromium.build.annotations.Initializer;
  import org.chromium.build.annotations.MonotonicNonNull;
  import org.chromium.build.annotations.NullMarked;
-@@ -386,6 +387,7 @@ public class ToolbarPhone extends ToolbarLayout
+@@ -384,6 +385,7 @@ public class ToolbarPhone extends ToolbarLayout
              mToolbarButtonsContainer = findViewById(R.id.toolbar_buttons);
              mHomeButton = findViewById(R.id.home_button);
              mToolbarBackButton = findViewById(R.id.back_button);
@@ -18,7 +18,7 @@ index 5c44a566850c64fa6884a250811a01e275ddc16c..a8465b303ca3cf543cfe7e43e66c8134
  
              mToolbarBackground =
                      new ColorDrawable(getToolbarColorForVisualState(VisualState.NORMAL));
-@@ -585,8 +587,14 @@ public class ToolbarPhone extends ToolbarLayout
+@@ -583,8 +585,14 @@ public class ToolbarPhone extends ToolbarLayout
          mLocationBarBackground.setHairlineBehavior(HairlineBehavior.NONE);
      }
  
@@ -33,8 +33,8 @@ index 5c44a566850c64fa6884a250811a01e275ddc16c..a8465b303ca3cf543cfe7e43e66c8134
          if (mCurrentLocationBarColor == color) return;
          mCurrentLocationBarColor = color;
          mLocationBarBackground.setBackgroundColor(color);
-@@ -3127,6 +3135,7 @@ public class ToolbarPhone extends ToolbarLayout
-      */
+@@ -3104,6 +3112,7 @@ public class ToolbarPhone extends ToolbarLayout
+     /** Returns whether the toolbar hairline should be drawn. */
      @Override
      protected boolean shouldDrawHairline() {
 +        if (BoneBar.suppressesCompositorToolbar(getContext())) return false; // Bone: no hairline.

@@ -1,13 +1,14 @@
 diff --git a/components/search_engines/template_url_prepopulate_data.cc b/components/search_engines/template_url_prepopulate_data.cc
-index a59731efaa3cdda44e35060c09f493f4648378a2..4b0e138e006f1c3843ff0ee914382e4f11fec52b 100644
+index 24e8f47c00242496ed23a0f4c290c3aed8576d46..9607e1fee45d194a29f6c6fe1139861bc77688f5 100644
 --- a/components/search_engines/template_url_prepopulate_data.cc
 +++ b/components/search_engines/template_url_prepopulate_data.cc
-@@ -355,7 +355,7 @@ std::unique_ptr<TemplateURLData> GetPrepopulatedFallbackSearch(
+@@ -295,7 +295,8 @@ std::unique_ptr<TemplateURLData> GetPrepopulatedFallbackSearch(
      const std::vector<raw_ptr<const PrepopulatedEngine>>&
          regional_prepopulated_engines) {
-   return FindPrepopulatedEngineInternal(prefs, regional_prepopulated_engines,
--                                        google.id,
-+                                        brave.id,  // Bone: was google.id.
-                                         /*use_first_as_fallback=*/true);
+   return PrepopulatedEngineToTemplateURLData(
+-      FindPrepopulatedEngineInternal(regional_prepopulated_engines, google.id,
++      FindPrepopulatedEngineInternal(regional_prepopulated_engines,
++                                     brave.id,  // Bone: was google.id.
+                                      /*use_first_as_fallback=*/true));
  }
  

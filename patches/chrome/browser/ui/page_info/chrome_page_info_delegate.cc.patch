@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/page_info/chrome_page_info_delegate.cc b/chrome/browser/ui/page_info/chrome_page_info_delegate.cc
-index 67ebb362592820f8e3cbd37e0bee9ab4e5eaf268..bf17c4d12875577ccf595cdcc5680f197bece2c9 100644
+index 77e8eaefe990db00dbaf100e0cc9fd8f7c53bdc7..376096e5f3ba2e586db17d1d85ec0255f36920bf 100644
 --- a/chrome/browser/ui/page_info/chrome_page_info_delegate.cc
 +++ b/chrome/browser/ui/page_info/chrome_page_info_delegate.cc
 @@ -5,6 +5,7 @@
@@ -10,7 +10,7 @@ index 67ebb362592820f8e3cbd37e0bee9ab4e5eaf268..bf17c4d12875577ccf595cdcc5680f19
  #include "build/build_config.h"
  #include "build/buildflag.h"
  #include "chrome/browser/bluetooth/bluetooth_chooser_context_factory.h"
-@@ -589,6 +590,9 @@ HostContentSettingsMap* ChromePageInfoDelegate::GetContentSettings() {
+@@ -569,6 +570,9 @@ HostContentSettingsMap* ChromePageInfoDelegate::GetContentSettings() {
  
  bool ChromePageInfoDelegate::IsSubresourceFilterActivated(
      const GURL& site_url) {

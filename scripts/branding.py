@@ -51,7 +51,7 @@ BONE = '#0d0d10'
 INK = '#f4f4f6'
 
 # String files whose <message> bodies carry the product name on Android, with
-# the number of rewrites seen at Chromium 159.0.8154.58. Found by dumping the
+# the number of rewrites seen at Chromium 160.0.8195.35. Found by dumping the
 # APK's English strings for "Chrome"/"Chromium" and mapping each back to its
 # message (docs/BRANDING.md, "Finding strings"). Not here on purpose:
 # google_chrome_strings.grd (Chrome-branded builds only) and the Gemini/actor
@@ -59,20 +59,20 @@ INK = '#f4f4f6'
 EXPECTED_REWRITES = {
     'chrome/browser/ui/android/strings/android_chrome_strings.grd': 267,
     'chrome/android/features/tab_ui/java/strings/android_chrome_tab_ui_strings.grd': 5,
-    'chrome/app/chromium_strings.grd': 671,
-    'chrome/app/generated_resources.grd': 134,
+    'chrome/app/chromium_strings.grd': 602,
+    'chrome/app/generated_resources.grd': 133,
     'chrome/app/settings_strings.grdp': 33,
-    'components/browser_ui/strings/android/browser_ui_strings.grd': 36,
+    'components/browser_ui/strings/android/browser_ui_strings.grd': 38,
     'components/browser_ui/strings/android/site_settings.grdp': 22,
-    'components/components_chromium_strings.grd': 21,
+    'components/components_chromium_strings.grd': 24,
     'components/permissions/android/permissions_android_strings.grd': 11,
     'components/webapps/browser/android/android_webapps_strings.grd': 1,
     'ui/android/java/strings/android_ui_strings.grd': 1,
-    'components/autofill_strings.grdp': 43,
+    'components/autofill_strings.grdp': 42,
     'components/autofill_payments_strings.grdp': 28,
     'components/collaboration_strings.grdp': 11,
     'components/commerce_strings.grdp': 2,
-    'components/facilitated_payments_strings.grdp': 12,
+    'components/facilitated_payments_strings.grdp': 10,
     'components/management_strings.grdp': 11,
     'components/new_or_sad_tab_strings.grdp': 4,
     'components/password_manager_strings.grdp': 17,

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/android/BUILD.gn b/chrome/browser/android/BUILD.gn
-index 67572de752734ba87ceaa736ecb0bb1b1af52f76..c5879f0e8f667416f2be8275fa36aa5d6eae415d 100644
+index 8840b4d682d1aeae0c8fc3016b2ac6c95ecda77c..d1a1e843b41dabe68a6eac0bddd54aead9c95164 100644
 --- a/chrome/browser/android/BUILD.gn
 +++ b/chrome/browser/android/BUILD.gn
-@@ -683,6 +683,7 @@ if (is_android) {
+@@ -712,6 +712,7 @@ if (is_android) {
      ]
  
      deps = [

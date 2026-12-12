@@ -1,5 +1,5 @@
 diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
-index 6b86cc11595f24852b7ad260a5005779e7b783c6..0d533c3c5a8dc91111b70710e59becfb8e477e4a 100644
+index d1682586580eac50b0143401b62a69802ad26085..4120cfe0d0dba1b3170a440555fafd7ade0c4920 100644
 --- a/chrome/android/java/AndroidManifest.xml
 +++ b/chrome/android/java/AndroidManifest.xml
 @@ -238,6 +238,7 @@ by a child template that "extends" this file.

@@ -279,7 +279,8 @@ public final class BoneBrowser {
                                     handler.showAppMenu(
                                             anchor,
                                             /* startDragging= */ false,
-                                            /* isFromBottomBar= */ true);
+                                            /* isFromBottomBar= */ true,
+                                            /* isFromPointer= */ false);
                                 }
                             }
                         },

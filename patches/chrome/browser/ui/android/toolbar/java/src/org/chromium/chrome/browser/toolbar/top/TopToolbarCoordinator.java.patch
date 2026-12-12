@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
-index 9818452d4455e3297ca267d26c48f44b433c3af4..75753c7c69d287d191322506d960474db60d7986 100644
+index 7bb3db6a3451ca70fa51eee307260cf43649c79d..dab95ba5d127285cdd7d3f69c456ba8ac5cc921b 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
-@@ -28,6 +28,7 @@ import org.chromium.base.supplier.OneShotCallback;
+@@ -29,6 +29,7 @@ import org.chromium.base.supplier.OneShotCallback;
  import org.chromium.base.supplier.OneshotSupplier;
  import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
  import org.chromium.base.supplier.SettableNonNullObservableSupplier;
@@ -10,13 +10,16 @@ index 9818452d4455e3297ca267d26c48f44b433c3af4..75753c7c69d287d191322506d960474d
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.cc.input.BrowserControlsState;
-@@ -293,7 +294,8 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+@@ -317,7 +318,11 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
                          mToolbarLayout,
                          () -> toolbarDataProvider.getTab());
  
--        if (SigninFeatureMap.sSigninLevelUpButton.isEnabled()) {
+-        ViewStub signinButtonStub = mToolbarLayout.findViewById(R.id.signin_button_stub);
 +        // Bone: no account button (sign-in is off by default).
-+        if (SigninFeatureMap.sSigninLevelUpButton.isEnabled() && BoneBar.showsAccountButton()) {
-             ViewStub signinButtonStub = mToolbarLayout.findViewById(R.id.signin_button_stub);
-             if (signinButtonStub != null) {
-                 mSigninButtonCoordinator =
++        ViewStub signinButtonStub =
++                BoneBar.showsAccountButton()
++                        ? mToolbarLayout.findViewById(R.id.signin_button_stub)
++                        : null;
+         if (signinButtonStub != null) {
+             mSigninButtonCoordinator =
+                     new SigninButtonCoordinator(

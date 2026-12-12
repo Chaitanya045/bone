@@ -355,7 +355,13 @@ final class BoneChromeView extends FrameLayout {
                 };
         mFullscreen.addObserver(mFullscreenObserver);
 
-        mKeyboardListener = isShowing -> update();
+        mKeyboardListener =
+                new KeyboardVisibilityDelegate.KeyboardVisibilityListener() {
+                    @Override
+                    public void keyboardObscuringChanged(boolean isObscuring) {
+                        update();
+                    }
+                };
         KeyboardVisibilityDelegate.getInstance().addKeyboardVisibilityListener(mKeyboardListener);
 
         addOnLayoutChangeListener(

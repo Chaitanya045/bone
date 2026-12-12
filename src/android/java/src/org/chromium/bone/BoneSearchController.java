@@ -259,7 +259,13 @@ final class BoneSearchController {
         if (mInsetObserver != null) {
             mInsetObserver.addWindowInsetsAnimationListener(mImeAnimListener);
         }
-        mKeyboardListener = this::onKeyboardVisibilityChanged;
+        mKeyboardListener =
+                new KeyboardVisibilityDelegate.KeyboardVisibilityListener() {
+                    @Override
+                    public void keyboardObscuringChanged(boolean isObscuring) {
+                        onKeyboardVisibilityChanged(isObscuring);
+                    }
+                };
         KeyboardVisibilityDelegate.getInstance().addKeyboardVisibilityListener(mKeyboardListener);
         mUrlBar.getViewTreeObserver().addOnGlobalFocusChangeListener(mGlobalFocusListener);
         mChromeView.addOnLayoutChangeListener(mChromeSizeListener);

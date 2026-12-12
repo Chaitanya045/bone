@@ -43,8 +43,8 @@ source_set("renderer") {
     "cosmetic_filter_agent.h",
   ]
   sources += get_target_outputs(":cosmetic_script")
+  public_deps = [ ":cosmetic_script" ]
   deps = [
-    ":cosmetic_script",
     "//base",
     "//bone/adblock:features",
     "//bone/adblock/common:mojom",

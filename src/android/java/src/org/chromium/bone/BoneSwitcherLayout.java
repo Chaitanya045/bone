@@ -521,7 +521,7 @@ public class BoneSwitcherLayout extends Layout {
         Tab tab = selector != null ? selector.getCurrentTab() : null;
         if (tab != null && tab.isNativePage() && mTabContentManager != null) {
             // Native pages have no live layer; the card needs a fresh thumbnail.
-            mTabContentManager.cacheTabThumbnail(tab);
+            mTabContentManager.cacheTabThumbnail(tab, /* deferUntilNextFrame= */ false);
         }
         if (selector != null && mModelObserver == null) {
             mModelObserver =
@@ -1248,7 +1248,7 @@ public class BoneSwitcherLayout extends Layout {
         // when it changes (see mSentVisibleIds); show() resends, as other layouts replace it.
         for (int i : order) {
             Card card = mCards.get(i);
-            if (card.layoutTab == null) card.layoutTab = createLayoutTab(card.tabId, card.incognito);
+            if (card.layoutTab == null) card.layoutTab = createLayoutTab(card.tabId);
         }
         List<Integer> drawn = new ArrayList<>(order);
         float pos = mPos.x;
@@ -1282,7 +1282,7 @@ public class BoneSwitcherLayout extends Layout {
             float[] g = geometry.get(k);
             LayoutTab layoutTab = card.layoutTab;
             if (layoutTab == null) {
-                layoutTab = createLayoutTab(card.tabId, card.incognito);
+                layoutTab = createLayoutTab(card.tabId);
                 card.layoutTab = layoutTab;
             }
             layoutTabs.add(layoutTab);

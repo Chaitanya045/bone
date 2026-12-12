@@ -91,7 +91,7 @@ public final class BoneThumbnails {
                 return;
             }
         }
-        manager.cacheTabThumbnail(tab);
+        manager.cacheTabThumbnail(tab, /* deferUntilNextFrame= */ false);
     }
 
     /** Refreshes the GPU cache's visible IDs for {@code tab}'s neighbours while browsing. */

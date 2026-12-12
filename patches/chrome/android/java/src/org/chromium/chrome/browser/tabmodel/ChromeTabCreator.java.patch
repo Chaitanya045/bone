@@ -1,5 +1,5 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
-index e8dd485f6d446b43c79be8de01004fdb57a9d58e..27efec6134fda51a51ed1287a3b843305701334f 100644
+index f2e017e98d8421a8593d1420eda861434c098cc4..ee9894e84121769c5fbaf5642abc10b03f42a111 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
 @@ -16,6 +16,7 @@ import org.chromium.base.SysUtils;
@@ -10,7 +10,7 @@ index e8dd485f6d446b43c79be8de01004fdb57a9d58e..27efec6134fda51a51ed1287a3b84330
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.browser.IntentHandler;
-@@ -101,6 +102,7 @@ public class ChromeTabCreator implements TabCreator, NeedsTabModel, NeedsTabMode
+@@ -100,6 +101,7 @@ public class ChromeTabCreator implements TabCreator, NeedsTabModel, NeedsTabMode
  
      @Override
      public void launchNtp(@TabLaunchType int type) {

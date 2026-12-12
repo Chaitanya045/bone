@@ -62,13 +62,6 @@ final class BoneDefaults {
         // (SettingsSearchCoordinator otherwise animates search_box VISIBLE/GONE after transitions).
         // [off]
         new Feature(ChromeFeatureList.SETTINGS_SEARCH_COLLAPSIBLE_SEARCH_BOX),
-        // New tab page themes stay (Customize sheet), but nothing pushes them: no "Now you can
-        // customize your homepage" sheet on the second NTP, no theme promo card. The theme IPH
-        // that replaces the sheet is off below. [on: sheet once, promo card every 7 days]
-        new Feature(
-                ChromeFeatureList.NEW_TAB_PAGE_CUSTOMIZATION_V2,
-                value("show_tip_bottom_sheet", false),
-                value("show_promo", false)),
         // No home button and no Settings > Homepage row (or its search entry), whatever the
         // country: Bone has no new tab page to go home to. The pref below already hides the
         // button; this removes the setting too (HomepageManager.isHomepageEnabled). [off]

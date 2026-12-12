@@ -1,8 +1,8 @@
 diff --git a/build/rust/cargo_crate.gni b/build/rust/cargo_crate.gni
-index eed497773b14d5eb9e55f64d3af37216a776b8b4..20c97af91239e787f4c6638e0ac4ebad9d0daceb 100644
+index 4244d2673ace0e2ed8eae42a00f2b9dbc99484da..f484ca3248dcc5417f49fe231176eb56efd2acfd 100644
 --- a/build/rust/cargo_crate.gni
 +++ b/build/rust/cargo_crate.gni
-@@ -281,7 +281,8 @@ template("cargo_crate") {
+@@ -282,7 +282,8 @@ template("cargo_crate") {
  
        testonly = _testonly
        if (defined(invoker.visibility)) {
