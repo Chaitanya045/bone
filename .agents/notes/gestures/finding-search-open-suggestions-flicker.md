@@ -1,13 +1,17 @@
-# Search-open suggestions flicker (#2, 2026-12-12)
+# Search-open & dismiss flicker (#2, 2026-12-12)
 
-## Root causes (read in source: `BoneSearchController.java`, `SuggestionListViewBinder.java`, `main.xml`)
+## Root causes (read in source: `BoneSearchController.java`, `SuggestionListViewBinder.java`, `LocationBarFocusScrimHandler.java`, `OmniboxResourceProvider.java`, `main.xml`, and verified frame-by-frame in issue #2 recording)
 
 1. **Alpha drop at IME animation frame 0:** `onOmniboxFocusChanged(true)` makes `OmniboxSuggestionsContainer` visible at `alpha = 1f` before Android dispatches `WindowInsetsAnimation`. On the first `onProgress` frame (`frac == 0f`), `BoneSearchController` set `suggestions.setAlpha(Math.min(1f, frac * 1.5f))`, blinking the suggestions container out to `0f` for 1–2 frames before fading it back in.
-2. **Premature `translationY` reset at animation end:** `resetSuggestionsAfterRelayout()` called `clearPendingSuggestionsTx()` first, which unconditionally set `mSuggestions.setTranslationY(0f)` and made `Math.abs(suggestions.getTranslationY()) < 0.5f` short-circuit immediately—so the relayout listener was never registered and `translationY` snapped before `DeferredIMEWindowInsetApplicationCallback` shrank the container height.
-3. **First-open lookup throttle:** `openSearch()` -> `showSearchBackdrop()` called `suggestionsView()` before `AsyncViewStub` inflated `OmniboxSuggestionsContainer`, arming the 120 ms negative-cache throttle and causing `onProgress` to miss `suggestions` during the first half of the first search open.
+2. **Dark-to-light backdrop color mismatch:** `mSearchBackdrop` was hardcoded to `0xFF0B0B0D` (near-black) / `0xFFF5F5F7` instead of Chromium's actual `R.color.omnibox_suggestion_dropdown_bg` / `R.color.omnibox_dropdown_bg_incognito` (Material 3 surface, much lighter in dark mode and pure/dynamic surface in light mode). On `openSearch()`, `mSearchBackdrop` painted `#0B0B0D` immediately while `OmniboxSuggestionsContainer` stayed `View.GONE` for 1–3 frames waiting for async zero-suggest (and along the bottom seam while `suggestions` translated upward), causing a dark-then-light flash on every open.
+3. **Upstream dark focus scrim lingering on dismiss + double-alpha fade:** `LocationBarFocusScrimHandler` showed a 65% black `ScrimView` over the page on phones; when dismissing search, `suggestions` + `mSearchBackdrop` double-faded out to reveal the still-dark `ScrimView`, which lingered after the keyboard closed and faded light 250 ms later when `onEnd()` called `dismissSearch()`.
+4. **Premature `translationY` reset at animation end:** `resetSuggestionsAfterRelayout()` called `clearPendingSuggestionsTx()` first, unconditionally zeroing `translationY` and short-circuiting the relayout listener before `DeferredIMEWindowInsetApplicationCallback` shrank the container height.
+5. **First-open lookup throttle & backdrop z-order:** `openSearch()` -> `showSearchBackdrop()` armed `suggestionsView()`'s 120 ms negative-cache throttle before `AsyncViewStub` inflated `OmniboxSuggestionsContainer`, and left `mSearchBackdrop` pinned at child index 1 instead of directly below `OmniboxSuggestionsContainer` (or `omnibox_suggestions_container_stub`).
 
 ## Fix
 
 - Keep `suggestions` (and `mSearchBackdrop` when active) at `alpha = 1f` throughout `mAnimatingShow` (`onStart` and `onProgress`), translating smoothly with `-liftAboveNav`.
-- Split `cancelPendingSuggestionsTxListener()` from `clearPendingSuggestionsTx()` so `resetSuggestionsAfterRelayout()` removes any stale listener without zeroing `translationY` before the container's height changes.
+- Match `searchBackdropColor()` pixel-for-pixel to `R.color.omnibox_dropdown_bg_incognito` / `R.color.omnibox_suggestion_dropdown_bg` and anchor `mSearchBackdrop` directly below `OmniboxSuggestionsContainer` (or `R.id.omnibox_suggestions_container_stub`).
+- Return `ScrimState.TRANSPARENT` from `LocationBarFocusScrimHandler.computeScrimState()` on phones (`BoneOmnibox.usesTransparentFocusScrim(isTablet)`), preserving click-to-dismiss and `TabObscuringHandler` without a lingering dark veil, and hide `mSearchBackdrop` at `onStart` of dismiss when `suggestions` is visible so only one opaque layer fades out.
+- Split `cancelPendingSuggestionsTxListener()` from `clearPendingSuggestionsTx()` so `resetSuggestionsAfterRelayout()` keeps `translationY` until the container's height changes.
 - Check direct children of `mControls.getParent()` (`CoordinatorLayout`) in `suggestionsView()` before falling back to the throttled root-view scan.

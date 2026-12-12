@@ -4,17 +4,18 @@
 
 package org.chromium.bone;
 
-import android.content.res.Configuration;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
+import org.chromium.chrome.R;
 import org.chromium.chrome.browser.app.ChromeActivity;
 import org.chromium.chrome.browser.compositor.layouts.LayoutManagerImpl;
 import org.chromium.chrome.browser.layouts.LayoutStateProvider.LayoutStateObserver;
@@ -145,6 +146,14 @@ final class BoneSearchController {
                             suggestions.setAlpha(1f);
                         }
                         mToolbar.postDelayed(mFallbackOpen, ANIM_WATCHDOG_MS);
+                    } else if (!BoneSuggestions.isKeyboardHiddenByScroll()) {
+                        // Dismissing back to the page: if the suggestions overlay is visible, drop
+                        // the backdrop underneath so only one opaque layer fades out (no double
+                        // alpha darkening).
+                        View suggestions = suggestionsView();
+                        if (suggestions != null && suggestions.getVisibility() == View.VISIBLE) {
+                            hideSearchBackdropImmediate();
+                        }
                     }
                 }
 
@@ -642,14 +651,19 @@ final class BoneSearchController {
             backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             mSearchBackdrop = backdrop;
         }
-        // Keep the backdrop strictly below suggestions and controls, right above compositor content.
-        int desiredIndex = 1;
-        View suggestions = suggestionsView();
-        if (suggestions != null && suggestions.getParent() == parent) {
-            desiredIndex = Math.max(0, parent.indexOfChild(suggestions));
+        // Keep the backdrop immediately below suggestions (or its uninflated stub) and controls,
+        // strictly above compositor content and any scrim anchored to it.
+        View anchor = suggestionsView();
+        if (anchor == null || anchor.getParent() != parent) {
+            View stub = parent.findViewById(R.id.omnibox_suggestions_container_stub);
+            if (stub != null && stub.getParent() == parent) anchor = stub;
+        }
+        int desiredIndex;
+        if (anchor != null && anchor.getParent() == parent) {
+            desiredIndex = Math.max(1, parent.indexOfChild(anchor));
         } else {
             int controlsIdx = parent.indexOfChild(mControls);
-            if (controlsIdx >= 0) desiredIndex = Math.min(desiredIndex, controlsIdx);
+            desiredIndex = controlsIdx >= 1 ? controlsIdx : 1;
         }
         if (mSearchBackdrop.getParent() != parent) {
             if (mSearchBackdrop.getParent() instanceof ViewGroup oldParent) {
@@ -663,13 +677,22 @@ final class BoneSearchController {
                             ViewGroup.LayoutParams.MATCH_PARENT));
         } else {
             int curIdx = parent.indexOfChild(mSearchBackdrop);
-            if (suggestions != null
-                    && suggestions.getParent() == parent
-                    && curIdx > parent.indexOfChild(suggestions)) {
+            int targetIdx =
+                    anchor != null && anchor.getParent() == parent
+                            ? parent.indexOfChild(anchor)
+                            : parent.indexOfChild(mControls);
+            // Desired position is directly below anchor (index targetIdx - 1 when curIdx < targetIdx,
+            // or targetIdx when moving down from above anchor).
+            int expectedCurIdx = curIdx < targetIdx ? targetIdx - 1 : targetIdx;
+            if (targetIdx > 0 && curIdx != expectedCurIdx) {
                 parent.removeView(mSearchBackdrop);
+                int insertIdx =
+                        anchor != null && anchor.getParent() == parent
+                                ? Math.max(1, parent.indexOfChild(anchor))
+                                : Math.max(1, parent.indexOfChild(mControls));
                 parent.addView(
                         mSearchBackdrop,
-                        Math.max(0, parent.indexOfChild(suggestions)),
+                        Math.min(insertIdx, parent.getChildCount()),
                         new ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -713,9 +736,11 @@ final class BoneSearchController {
         boolean incognito =
                 mActivity.areTabModelsInitialized()
                         && mActivity.getTabModelSelector().isIncognitoSelected();
-        int uiMode = mActivity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        boolean dark = incognito || uiMode == Configuration.UI_MODE_NIGHT_YES;
-        return dark ? 0xFF0B0B0D : 0xFFF5F5F7;
+        return ContextCompat.getColor(
+                mActivity,
+                incognito
+                        ? R.color.omnibox_dropdown_bg_incognito
+                        : R.color.omnibox_suggestion_dropdown_bg);
     }
 
     private int currentImeBottom() {

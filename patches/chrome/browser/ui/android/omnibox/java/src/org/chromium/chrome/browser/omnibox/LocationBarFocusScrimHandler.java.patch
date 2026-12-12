@@ -1,0 +1,20 @@
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarFocusScrimHandler.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarFocusScrimHandler.java
+index dce2f67bd5e6a37b01d40297e49e547d7b49b974..3c419167ef083f916dcd9a9ab77400187b0ef1db 100644
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarFocusScrimHandler.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarFocusScrimHandler.java
+@@ -16,6 +16,7 @@ import org.chromium.base.Log;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
++import org.chromium.bone.BoneOmnibox;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.browser_controls.BottomControlsStacker;
+ import org.chromium.chrome.browser.browser_controls.BottomControlsStacker.LayerType;
+@@ -160,6 +161,7 @@ public class LocationBarFocusScrimHandler {
+         if (mUseOpaqueScrim) return ScrimState.OPAQUE;
+ 
+         boolean isTablet = DeviceFormFactor.isNonMultiDisplayContextOnTablet(mContext);
++        if (BoneOmnibox.usesTransparentFocusScrim(isTablet)) return ScrimState.TRANSPARENT;
+         if (isTablet
+                 && (OmniboxFeatures.isMultimodalInputEnabled(mContext)
+                         || OmniboxCapabilities.isDesktopPlatform())) {

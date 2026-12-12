@@ -53,6 +53,16 @@ public final class BoneOmnibox {
     }
 
     /**
+     * On Bone phones, {@code BoneSearchController} owns the full-screen search backdrop (matching
+     * {@code OmniboxSuggestionsContainer}'s exact surface color). Keeping upstream's focus scrim
+     * transparent avoids a dark veil lingering over the page during/after search dismissal while
+     * preserving scrim click-to-dismiss and tab obscuring.
+     */
+    public static boolean usesTransparentFocusScrim(boolean isTablet) {
+        return !isTablet;
+    }
+
+    /**
      * Called from LocationBarMediator.onTabChanged() right after {@code suspendInput()}. On
      * tablets, returns the new tab's saved session (upstream behaviour). On Bone phones,
      * deactivates any active Fusebox session on the departed tab (and on the destination tab, in
