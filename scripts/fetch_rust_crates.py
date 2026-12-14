@@ -26,6 +26,8 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,11 +94,29 @@ def is_current(dest, name, version, checksum):
 
 def fetch(name, version, checksum, dest):
   url = f'https://static.crates.io/crates/{name}/{name}-{version}.crate'
-  with urllib.request.urlopen(url, timeout=60) as response:
-    data = response.read()
-  digest = hashlib.sha256(data).hexdigest()
-  if digest != checksum:
-    sys.exit(f'{name} {version}: sha256 {digest} != Cargo.lock {checksum}')
+  req = urllib.request.Request(url, headers={'User-Agent': 'bone-ci'})
+  data = None
+  for attempt in range(5):
+    try:
+      with urllib.request.urlopen(req, timeout=60) as response:
+        data = response.read()
+      digest = hashlib.sha256(data).hexdigest()
+      if digest == checksum:
+        break
+      if attempt == 4:
+        sys.exit(f'{name} {version}: sha256 {digest} != Cargo.lock {checksum}')
+      print(
+          f'{name} {version}: checksum mismatch on try {attempt + 1}; retrying',
+          file=sys.stderr,
+      )
+    except (urllib.error.URLError, OSError) as e:
+      if attempt == 4:
+        raise
+      print(
+          f'fetching {name} {version} failed ({e}); retrying in {5 * 2**attempt}s',
+          file=sys.stderr,
+      )
+    time.sleep(5 * 2**attempt)
   os.makedirs(VENDOR, exist_ok=True)
   tmp = tempfile.mkdtemp(prefix=f'.{name}-', dir=VENDOR)
   try:

@@ -25,8 +25,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git clone --depth=1 --branch "${GITHUB_REF_NAME:-main}" \
-            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          for n in 1 2 3; do
+            rm -rf .git * .[!.]* 2>/dev/null || true
+            git clone --depth=1 --branch "${GITHUB_REF_NAME:-main}" \
+              "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" . && break
+            [[ $n -lt 3 ]] || exit 1
+            echo "git clone failed (try $n/3), retrying in $((n * 5))s..." >&2
+            sleep $((n * 5))
+          done
 
       - name: Deploy web/ to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3

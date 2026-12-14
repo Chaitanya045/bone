@@ -73,7 +73,12 @@ jobs:
         run: |
           git init --object-format=sha256 -q .
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch -q --depth=1 origin "$REF"
+          for n in 1 2 3 4; do
+            git fetch -q --depth=1 origin "$REF" && break
+            [[ $n -lt 4 ]] || exit 1
+            echo "git fetch failed (try $n/4), retrying in $((n * 5))s..." >&2
+            sleep $((n * 5))
+          done
           git checkout -q --force FETCH_HEAD
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
@@ -81,10 +86,22 @@ jobs:
         run: scripts/ci/runner_setup.sh
 
       - name: Download the source
+        id: dl_source
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bone-android-source.tar.zst
           path: ${{ env.BONE_SCRATCH }}
+
+      - name: Download the source (resumable fallback)
+        if: steps.dl_source.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          rm -f "$BONE_SCRATCH/bone-android-source.tar.zst"
+          scripts/ci/download_artifact.sh "$RUN_ID" bone-android-source.tar.zst "$BONE_SCRATCH/bone-android-source.tar.zst"
 
       - name: Unpack the source
         run: |
@@ -92,11 +109,24 @@ jobs:
           df -h / /mnt 2>/dev/null || df -h /
 
       - name: Download previous slice build
+        id: dl_prev
         if: inputs.slice > 1
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bone-android-out-${{ steps.plan.outputs.previous }}.tar.zst
           path: ${{ env.BONE_SCRATCH }}
+
+      - name: Download previous slice build (resumable fallback)
+        if: inputs.slice > 1 && steps.dl_prev.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          rm -f "$BONE_SCRATCH/bone-android-out-$PREVIOUS.tar.zst"
+          scripts/ci/download_artifact.sh "$RUN_ID" "bone-android-out-$PREVIOUS.tar.zst" "$BONE_SCRATCH/bone-android-out-$PREVIOUS.tar.zst"
 
       - name: Unpack previous slice build
         if: inputs.slice > 1
@@ -118,8 +148,20 @@ jobs:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
 
+      - name: Download base run build (resumable fallback)
+        id: base_fallback
+        if: inputs.slice == 1 && inputs.base_run != '' && steps.base.outcome != 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_RUN: ${{ inputs.base_run }}
+        run: |
+          rm -f "$BONE_SCRATCH/bone-android-out-final.tar.zst"
+          scripts/ci/download_artifact.sh "$BASE_RUN" bone-android-out-final.tar.zst "$BONE_SCRATCH/bone-android-out-final.tar.zst"
+
       - name: Unpack base run build
-        if: inputs.slice == 1 && inputs.base_run != '' && steps.base.outcome == 'success'
+        if: inputs.slice == 1 && inputs.base_run != '' && (steps.base.outcome == 'success' || steps.base_fallback.outcome == 'success')
         env:
           BASE_RUN: ${{ inputs.base_run }}
         run: |
@@ -128,7 +170,7 @@ jobs:
           df -h /
 
       - name: Report lost base
-        if: inputs.slice == 1 && inputs.base_run != '' && steps.base.outcome != 'success'
+        if: inputs.slice == 1 && inputs.base_run != '' && steps.base.outcome != 'success' && steps.base_fallback.outcome != 'success'
         env:
           BASE_RUN: ${{ inputs.base_run }}
         run: |

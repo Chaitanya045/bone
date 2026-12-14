@@ -480,18 +480,30 @@ def gh(*args, dry_run=False, stdin=None):
   if dry_run:
     print('[dry run] gh', ' '.join(args))
     return ''
-  try:
-    return subprocess.run(
-        ['gh', *args],
-        cwd=ROOT,
-        input=stdin,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-  except subprocess.CalledProcessError as e:
-    print('gh %s failed: %s' % (args[0], e.stderr), file=sys.stderr)
-    raise
+  for attempt in range(FETCH_ATTEMPTS):
+    try:
+      return subprocess.run(
+          ['gh', *args],
+          cwd=ROOT,
+          input=stdin,
+          capture_output=True,
+          text=True,
+          check=True,
+      ).stdout
+    except subprocess.CalledProcessError as e:
+      stderr = (e.stderr or '').strip()
+      # Don't retry permanent client errors (404/422); retry 5xx/network hiccups.
+      permanent = any(code in stderr for code in ('HTTP 404', 'HTTP 422', 'HTTP 403'))
+      if permanent or attempt == FETCH_ATTEMPTS - 1:
+        print('gh %s failed: %s' % (args[0], stderr), file=sys.stderr)
+        raise
+      delay = 5 * 2**attempt
+      print(
+          'gh %s failed (try %d/%d, retrying in %ds): %s'
+          % (args[0], attempt + 1, FETCH_ATTEMPTS, delay, stderr),
+          file=sys.stderr,
+      )
+      time.sleep(delay)
 
 
 def find_issue(dry_run, label=LABEL):

@@ -87,12 +87,21 @@ jobs:
         run: |
           cd dist
           ls -lh bone-arm64-v8a.apk SHA256SUMS.txt
+          retry() {
+            local n
+            for n in 1 2 3 4; do
+              "$@" && return 0
+              [[ $n -lt 4 ]] || return 1
+              echo "command failed (try $n/4), retrying in $((n * 10))s..." >&2
+              sleep $((n * 10))
+            done
+          }
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists: uploading APK + SHA256SUMS.txt (--clobber)"
-            gh release upload "$TAG" bone-arm64-v8a.apk SHA256SUMS.txt --clobber
+            retry gh release upload "$TAG" bone-arm64-v8a.apk SHA256SUMS.txt --clobber
           else
             echo "Creating Obtainium-compatible release $TAG"
-            gh release create "$TAG" bone-arm64-v8a.apk SHA256SUMS.txt \
+            retry gh release create "$TAG" bone-arm64-v8a.apk SHA256SUMS.txt \
               --title "Bone $TAG (Chromium $CHROMIUM)" \
               --generate-notes
           fi

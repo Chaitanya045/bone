@@ -46,7 +46,7 @@ apt_sources="$RUNNER_TEMP/bone-apt-sources"
 apt_opts=(-o "Dir::Etc::SourceList=/dev/null" -o "Dir::Etc::SourceParts=$apt_sources"
   -o Acquire::Retries=3)
 retry "apt-get update" sudo apt-get update -qq "${apt_opts[@]}"
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+retry "apt-get install" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
   "${apt_opts[@]}" "${pkgs[@]}" >/dev/null
 
 # 4 GB swap: keeps R8 Java shrinking and libchrome.so linking safe on 16 GB RAM.

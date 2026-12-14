@@ -23,22 +23,35 @@ TAR="$(command -v gtar || command -v tar)"
 "$TAR" --version | grep -q 'GNU tar' || { echo "needs GNU tar" >&2; exit 1; }
 
 archive="$SCRATCH/base-source.tar.zst"
-if [[ -n ${BONE_BASE_ARCHIVE:-} ]]; then
-  cp "$BONE_BASE_ARCHIVE" "$archive"
-else
+cleanup_archive=1
+if [[ -n ${BONE_BASE_ARCHIVE:-} && -f $BONE_BASE_ARCHIVE ]]; then
+  step "Verifying pre-downloaded base source archive"
+  if zstd -t -q "$BONE_BASE_ARCHIVE"; then
+    archive="$BONE_BASE_ARCHIVE"
+    cleanup_archive=0
+  else
+    echo "pre-downloaded archive $BONE_BASE_ARCHIVE failed integrity check; downloading fresh copy" >&2
+    rm -f "$BONE_BASE_ARCHIVE"
+  fi
+fi
+
+if ((cleanup_archive)); then
   : "${GH_REPO:?set GH_REPO}"
   step "Downloading the source of run $BASE"
-  id="$(gh api "repos/$GH_REPO/actions/runs/$BASE/artifacts?per_page=100" \
-    --jq ".artifacts[] | select(.name == \"$PREFIX-source.tar.zst\" and (.expired | not)) | .id")"
-  [[ -n $id ]] || { echo "run $BASE has no source archive any more" >&2; exit 3; }
-  gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$archive"
+  rc=0
+  "$ROOT/scripts/ci/download_artifact.sh" "$BASE" "$PREFIX-source.tar.zst" "$archive" || rc=$?
+  if ((rc != 0)); then
+    exit "$rc"
+  fi
 fi
 ls -lh "$archive"
 
 step "Unpacking base source"
 git ls-files -z | xargs -0 rm -f
 zstd -dc -q "$archive" | "$TAR" -xf -
-rm -f "$archive"
+if ((cleanup_archive)); then
+  rm -f "$archive"
+fi
 
 old_chromium="$(tr -d '[:space:]' < CHROMIUM_VERSION)"
 

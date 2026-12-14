@@ -35,7 +35,7 @@ resolve_commit() {
     ref="refs/$ref"
   fi
   out="$(mktemp)"
-  http="$(curl -sSL --retry 6 --retry-delay 10 --retry-max-time 180 \
+  http="$(curl -sSL --connect-timeout 30 --retry 6 --retry-delay 10 --retry-max-time 180 --retry-all-errors \
     -o "$out" -w '%{http_code}' "$GITILES/+/$ref?format=JSON")" || http=000
   json="$(cat "$out")"
   rm -f "$out"
@@ -74,7 +74,7 @@ fetch() {
     return 0
   fi
   local http
-  http="$(curl -sSL --retry 6 --retry-delay 10 --retry-max-time 180 \
+  http="$(curl -sSL --connect-timeout 30 --retry 6 --retry-delay 10 --retry-max-time 180 --retry-all-errors \
     -o "$1.b64" -w '%{http_code}' \
     "$GITILES/+/$COMMIT/$1?format=TEXT")" || return 2
   [[ $http == 404 ]] && return 1

@@ -72,7 +72,12 @@ jobs:
         run: |
           git init --object-format=sha256 -q .
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch -q --depth=1 origin "$REF"
+          for n in 1 2 3 4; do
+            git fetch -q --depth=1 origin "$REF" && break
+            [[ $n -lt 4 ]] || exit 1
+            echo "git fetch failed (try $n/4), retrying in $((n * 5))s..." >&2
+            sleep $((n * 5))
+          done
           git checkout -q --force FETCH_HEAD
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
@@ -146,17 +151,28 @@ jobs:
           cd repo
           git init --object-format=sha256 -q .
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch -q --depth=50 origin main
-          git checkout -q -B main origin/main
-          pre_sha=$(git rev-parse HEAD)
-          printf '%s\n' "$TARGET_VERSION" > CHROMIUM_VERSION
-          if ! git diff --quiet -- CHROMIUM_VERSION; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pushed=0
+          for attempt in 1 2 3; do
+            git fetch -q --depth=50 origin main
+            git checkout -q -B main origin/main
+            pre_sha=$(git rev-parse HEAD)
+            printf '%s\n' "$TARGET_VERSION" > CHROMIUM_VERSION
+            if git diff --quiet -- CHROMIUM_VERSION; then
+              pushed=1
+              break
+            fi
             git add CHROMIUM_VERSION
             git commit -q -m "chore: bump Chromium to $TARGET_VERSION"
-            git push origin HEAD:main
-          fi
+            if git push origin HEAD:main; then
+              pushed=1
+              break
+            fi
+            echo "git push failed (try $attempt/3), retrying after re-fetch..." >&2
+            sleep $((attempt * 5))
+          done
+          [[ $pushed == 1 ]] || { echo "::error::Failed to push CHROMIUM_VERSION bump to main" >&2; exit 1; }
           post_sha=$(git rev-parse HEAD)
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
           # Tag nightly at post_sha when main didn't move during the build (so
@@ -174,17 +190,32 @@ jobs:
           RELEASE_TARGET: ${{ steps.bump.outputs.release_target }}
         run: |
           cd dist
+          retry() {
+            local n
+            for n in 1 2 3 4; do
+              "$@" && return 0
+              [[ $n -lt 4 ]] || return 1
+              echo "command failed (try $n/4), retrying in $((n * 10))s..." >&2
+              sleep $((n * 10))
+            done
+          }
+          title="Bone nightly ($(date -u +%Y-%m-%d), Chromium $TARGET_VERSION)"
           cat > notes.md <<EOF
           Bone nightly Android ARM64 auto-update on Chromium \`$TARGET_VERSION\` (built from \`${BUILT_SHA:0:12}\`) by [this run]($RUN_URL).
 
           - **APK:** \`bone-arm64-v8a.apk\` (Android 15+, ARM64)
           - **SHA-256:** \`$SHA256\`
           EOF
-          gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly bone-arm64-v8a.apk SHA256SUMS.txt \
-            --target "$RELEASE_TARGET" --prerelease --latest=false \
-            --title "Bone nightly ($(date -u +%Y-%m-%d), Chromium $TARGET_VERSION)" \
-            --notes-file notes.md
+          if gh release view nightly >/dev/null 2>&1; then
+            retry gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$RELEASE_TARGET" -F force=true
+            retry gh release upload nightly bone-arm64-v8a.apk SHA256SUMS.txt --clobber
+            retry gh release edit nightly --prerelease --latest=false --title "$title" --notes-file notes.md
+          else
+            retry gh release create nightly bone-arm64-v8a.apk SHA256SUMS.txt \
+              --target "$RELEASE_TARGET" --prerelease --latest=false \
+              --title "$title" \
+              --notes-file notes.md
+          fi
 
       - name: Update tracking issue
         run: |
@@ -221,7 +252,12 @@ jobs:
         run: |
           git init --object-format=sha256 -q .
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch -q --depth=1 origin "$REF"
+          for n in 1 2 3 4; do
+            git fetch -q --depth=1 origin "$REF" && break
+            [[ $n -lt 4 ]] || exit 1
+            echo "git fetch failed (try $n/4), retrying in $((n * 5))s..." >&2
+            sleep $((n * 5))
+          done
           git checkout -q --force FETCH_HEAD
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
