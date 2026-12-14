@@ -188,7 +188,8 @@
       <nav aria-label="Primary" class="flex items-center gap-1 sm:gap-2">
         <a href="#gestures" class="btn btn-ghost btn-sm font-normal text-[#575d6b] hover:text-base-content">Gestures</a>
         <a href="#defaults" class="btn btn-ghost btn-sm hidden font-normal text-[#575d6b] hover:text-base-content sm:inline-flex">Defaults</a>
-        <a href="#install" class="btn btn-ghost btn-sm hidden font-normal text-[#575d6b] hover:text-base-content sm:inline-flex">Install</a>
+        <a href="#pricing" class="btn btn-ghost btn-sm hidden font-normal text-[#575d6b] hover:text-base-content sm:inline-flex">Pricing</a>
+        <a href="#install" class="btn btn-ghost btn-sm hidden font-normal text-[#575d6b] hover:text-base-content md:inline-flex">Install</a>
         <a href="https://github.com/tnfssc/bone" target="_blank" rel="noopener noreferrer"
            class="btn btn-sm btn-ghost border border-[#dde0e7] bg-base-200 font-medium text-base-content hover:border-base-content/25 hover:bg-base-200">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -761,6 +762,148 @@
               <span>Extra Chrome menus and promo banners</span>
             </li>
           </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pricing (parody: every tier is free) -->
+    <section id="pricing" class="border-t border-[#e2e5ec] py-16 lg:py-24">
+      <div class="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
+        <div class="max-w-lg">
+          <h2 class="font-display text-3xl font-semibold leading-[1.1] tracking-[-0.025em] text-base-content sm:text-[2.15rem]">
+            Pricing
+          </h2>
+          <p class="mt-3 text-[0.95rem] leading-[1.65] text-[#575d6b]">
+            Simple, transparent plans that scale with your thumb.
+          </p>
+        </div>
+
+        <!-- Monthly / Yearly parody toggle -->
+        <div class="join self-start rounded-full border border-[#dde0e7] bg-base-200 p-1 sm:self-auto" role="group" aria-label="Billing period">
+          <button type="button" data-billing="mo" aria-pressed="true"
+                  class="btn btn-xs join-item rounded-full border-0 bg-primary px-3.5 font-medium text-primary-content">
+            Monthly
+          </button>
+          <button type="button" data-billing="yr" aria-pressed="false"
+                  class="btn btn-xs join-item rounded-full border-0 bg-transparent px-3.5 font-medium text-[#575d6b] hover:bg-base-100 hover:text-base-content">
+            Yearly (save $0)
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-10 grid gap-6 lg:grid-cols-3">
+        <!-- Starter -->
+        <div class="flex flex-col justify-between rounded-3xl bg-base-200 p-7 sm:p-8">
+          <div>
+            <h3 class="font-display text-lg font-semibold tracking-tight text-base-content">Starter</h3>
+            <p class="mt-1.5 min-h-[2.75rem] text-[0.875rem] leading-relaxed text-[#575d6b]">
+              For people who want to open websites.
+            </p>
+            <div class="mt-6 flex items-baseline gap-1.5">
+              <span class="font-display text-[2.75rem] font-semibold leading-none tracking-[-0.03em] text-base-content">$0</span>
+              <span data-billing-unit class="text-sm text-[#575d6b]">/ month</span>
+            </div>
+            <ul class="mt-7 space-y-3 border-t border-[#eceef3] pt-6 text-[0.9rem] text-[#404551]">
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-base-content/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Unlimited tabs</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-base-content/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Ad and tracker blocker</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-base-content/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Floating bottom bar</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-base-content/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>No sign-in required</span>
+              </li>
+            </ul>
+          </div>
+          <a href="https://github.com/tnfssc/bone/releases/latest/download/bone-arm64-v8a.apk"
+             target="_blank" rel="noopener noreferrer"
+             class="btn mt-8 h-11 min-h-0 w-full border border-[#dde0e7] bg-base-100 text-[0.9rem] font-medium text-base-content hover:border-base-content/25 hover:bg-base-300">
+            Download APK
+          </a>
+        </div>
+
+        <!-- Pro (parody highlighted middle tier) -->
+        <div class="flex flex-col justify-between rounded-3xl bg-primary p-7 text-primary-content sm:p-8">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-display text-lg font-semibold tracking-tight text-white">Pro</h3>
+              <span class="rounded-full bg-white/14 px-2.5 py-0.5 text-[11px] font-medium text-white/90">Most popular</span>
+            </div>
+            <p class="mt-1.5 min-h-[2.75rem] text-[0.875rem] leading-relaxed text-white/65">
+              For power users who want the exact same build.
+            </p>
+            <div class="mt-6 flex items-baseline gap-1.5">
+              <span class="font-display text-[2.75rem] font-semibold leading-none tracking-[-0.03em] text-white">$0</span>
+              <span data-billing-unit class="text-sm text-white/60">/ month</span>
+            </div>
+            <ul class="mt-7 space-y-3 border-t border-white/12 pt-6 text-[0.9rem] text-white/85">
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-white/65" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Everything in Starter</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-white/65" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Literally the exact same APK</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-white/65" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Background video playback</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-white/65" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Zero AI sidebars</span>
+              </li>
+            </ul>
+          </div>
+          <a href="https://github.com/tnfssc/bone/releases/latest/download/bone-arm64-v8a.apk"
+             target="_blank" rel="noopener noreferrer"
+             class="btn mt-8 h-11 min-h-0 w-full border-0 bg-white text-[0.9rem] font-medium text-[#0d0d10] hover:bg-white/90">
+            Upgrade for $0
+          </a>
+        </div>
+
+        <!-- Enterprise -->
+        <div class="flex flex-col justify-between rounded-3xl bg-[#e7e9ef] p-7 sm:p-8">
+          <div>
+            <h3 class="font-display text-lg font-semibold tracking-tight text-base-content">Enterprise</h3>
+            <p class="mt-1.5 min-h-[2.75rem] text-[0.875rem] leading-relaxed text-[#4f5563]">
+              For teams that need a tier named Enterprise.
+            </p>
+            <div class="mt-6 flex items-baseline gap-1.5">
+              <span class="font-display text-[2.75rem] font-semibold leading-none tracking-[-0.03em] text-base-content">$0</span>
+              <span data-billing-unit class="text-sm text-[#4f5563]">/ month</span>
+            </div>
+            <ul class="mt-7 space-y-3 border-t border-black/8 pt-6 text-[0.9rem] text-[#3a3f4b]">
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-base-content/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Everything in Pro</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-base-content/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Full source code under MIT</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-base-content/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Dedicated GitHub Issues tab</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <svg class="mt-1 h-4 w-4 shrink-0 text-base-content/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>No mandatory sales call</span>
+              </li>
+            </ul>
+          </div>
+          <a href="https://github.com/tnfssc/bone/releases/latest/download/bone-arm64-v8a.apk"
+             target="_blank" rel="noopener noreferrer"
+             class="btn mt-8 h-11 min-h-0 w-full border border-black/12 bg-base-200 text-[0.9rem] font-medium text-base-content hover:border-base-content/25 hover:bg-base-200">
+            Skip sales, get APK
+          </a>
         </div>
       </div>
     </section>
@@ -1555,6 +1698,26 @@ scripts/build.sh rel-arm64 chrome_public_apk</code></pre>
 
       replayDemoBtn.addEventListener("click", () => {
         runAutoplay();
+      });
+
+      // Parody billing toggle: Monthly <-> Yearly (both $0)
+      const billingBtns = document.querySelectorAll("[data-billing]");
+      const billingUnits = document.querySelectorAll("[data-billing-unit]");
+      billingBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+          const period = btn.dataset.billing;
+          billingBtns.forEach(b => {
+            const active = b === btn;
+            b.setAttribute("aria-pressed", String(active));
+            b.classList.toggle("bg-primary", active);
+            b.classList.toggle("text-primary-content", active);
+            b.classList.toggle("bg-transparent", !active);
+            b.classList.toggle("text-[#575d6b]", !active);
+          });
+          billingUnits.forEach(el => {
+            el.textContent = period === "yr" ? "/ year" : "/ month";
+          });
+        });
       });
 
       renderTabs();
