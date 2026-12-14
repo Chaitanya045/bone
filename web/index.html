@@ -1,69 +1,196 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="black">
+<html lang="en" data-theme="bone">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bone — Gesture-first browser for Android</title>
-  <meta name="description" content="A minimal, gesture-first mobile browser on Chromium. One hand, bottom of the screen, frosted glass chrome, built-in ad blocker, Brave Search by default." />
+  <title>Bone — Android browser</title>
+  <meta name="description" content="An Android browser built for one hand. Floating bottom bar, built-in ad blocker, Brave Search, and background playback on Chromium." />
   <link rel="canonical" href="https://bone.sharath.page/" />
-  <meta property="og:title" content="Bone — Gesture-first browser for Android" />
-  <meta property="og:description" content="One hand, bottom of the screen, everything reachable by a swipe. Open source on Chromium." />
+  <meta property="og:title" content="Bone — Android browser" />
+  <meta property="og:description" content="Browse with one hand. Floating bottom bar, ad blocker, Brave Search, and background playback on Chromium." />
   <meta property="og:url" content="https://bone.sharath.page/" />
   <meta property="og:type" content="website" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='24' fill='%230d0d10'/%3E%3Cg transform='translate(27 27) scale(2.25)'%3E%3Cpath fill='%23f4f4f6' d='M5.20,12.25 A6.14,6.14 0 0,0 12.25,5.20 A3.28,3.28 0 1,1 18.71,5.29 A3.28,3.28 0 1,1 18.80,11.75 A6.14,6.14 0 0,0 11.75,18.80 A3.28,3.28 0 1,1 5.29,18.71 A3.28,3.28 0 1,1 5.20,12.25Z'/%3E%3C/g%3E%3C/svg%3E" />
 
-  <!-- Tailwind CSS + DaisyUI CDN -->
+  <!-- Typography: Bricolage Grotesque (sculpted optical display) + IBM Plex Sans & Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- DaisyUI v5 + Tailwind CSS v4 from CDN -->
   <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
 
   <style>
-    :root {
-      color-scheme: dark;
+    [data-theme="bone"] {
+      color-scheme: light;
+      --color-base-100: #f4f5f7;
+      --color-base-200: #ffffff;
+      --color-base-300: #e6e8ed;
+      --color-base-content: #0d0d10;
+      --color-primary: #0d0d10;
+      --color-primary-content: #f4f4f6;
+      --color-secondary: #e6e8ed;
+      --color-secondary-content: #0d0d10;
+      --color-accent: #1e4ed8;
+      --color-accent-content: #ffffff;
+      --color-neutral: #18181d;
+      --color-neutral-content: #f4f4f6;
+      --color-info: #1e4ed8;
+      --color-info-content: #ffffff;
+      --color-success: #15803d;
+      --color-success-content: #ffffff;
+      --color-warning: #b45309;
+      --color-warning-content: #ffffff;
+      --color-error: #b91c1c;
+      --color-error-content: #ffffff;
+      --radius-selector: 9999px;
+      --radius-field: 0.875rem;
+      --radius-box: 1.5rem;
+      --size-selector: 0.25rem;
+      --size-field: 0.25rem;
+      --border: 1px;
+      --depth: 0;
+      --noise: 0;
     }
-    body {
-      background: #09090b;
-      color: #f4f4f6;
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+
+    html {
+      scroll-behavior: smooth;
+      font-family: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
-    .glass-surface {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.11);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+
+    .font-display {
+      font-family: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+      font-optical-sizing: auto;
     }
-    .glass-pill {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(22, 22, 26, 0.84) 45%, rgba(22, 22, 26, 0.9) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+
+    .font-code {
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-    .hero-glow {
-      background: radial-gradient(60% 50% at 50% 0%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 100%);
+
+    /* Interactive phone hardware and Bone frosted-glass surfaces */
+    .phone-chassis {
+      background: linear-gradient(155deg, #23242a 0%, #0d0d10 38%, #15161b 100%);
+      box-shadow:
+        0 34px 70px -24px rgba(13, 13, 16, 0.34),
+        0 10px 24px -10px rgba(13, 13, 16, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    }
+
+    .bone-glass-light {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(244, 245, 248, 0.82) 100%);
+      border: 1px solid rgba(13, 13, 16, 0.09);
+      color: #16161a;
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      box-shadow:
+        0 10px 26px -8px rgba(13, 13, 16, 0.20),
+        inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+
+    .bone-glass-dark {
+      background: linear-gradient(180deg, rgba(36, 37, 44, 0.88) 0%, rgba(20, 20, 25, 0.84) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f4f4f6;
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      box-shadow:
+        0 12px 30px -6px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    }
+
+    .spring-transform {
+      transition:
+        transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 240ms ease,
+        border-radius 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .dragging {
+      transition: none !important;
+    }
+
+    .tab-scroll-area {
+      scrollbar-width: none;
+    }
+    .tab-scroll-area::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Ghost finger dot used only during autoplay */
+    .autoplay-dot {
+      position: absolute;
+      z-index: 45;
+      width: 30px;
+      height: 30px;
+      margin-left: -15px;
+      margin-top: -15px;
+      border-radius: 9999px;
+      background: rgba(13, 13, 16, 0.24);
+      border: 2px solid rgba(255, 255, 255, 0.88);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26);
+      pointer-events: none;
+      opacity: 0;
+      transform: translate3d(156px, 540px, 0) scale(1);
+      transition:
+        transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 220ms ease;
+    }
+
+    .autoplay-dot.is-pressed {
+      background: rgba(13, 13, 16, 0.42);
+    }
+
+    /* Darken page toggle inside simulator */
+    .sim-darkened {
+      background: #141519 !important;
+      color: #eceef2 !important;
+    }
+    .sim-darkened h2,
+    .sim-darkened .sim-strong {
+      color: #f8f9fb !important;
+    }
+    .sim-darkened p,
+    .sim-darkened .sim-muted {
+      color: #a6adb9 !important;
+    }
+    .sim-darkened .sim-card-well {
+      background: linear-gradient(135deg, #212a3d 0%, #1a202d 100%) !important;
+    }
+    .sim-darkened .sim-card-well * {
+      color: #dce5f7 !important;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .spring-transform,
+      .autoplay-dot { transition: none !important; }
     }
   </style>
 </head>
-<body class="min-h-screen selection:bg-white selection:text-black">
-  <!-- Subtle ambient top light -->
-  <div class="hero-glow pointer-events-none fixed inset-x-0 top-0 h-[520px] -z-10"></div>
+<body class="min-h-screen bg-base-100 text-base-content selection:bg-primary selection:text-primary-content">
 
-  <!-- Navbar -->
-  <header class="sticky top-0 z-40 border-b border-white/8 bg-[#09090b]/80 backdrop-blur-xl">
-    <div class="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-      <a href="https://bone.sharath.page/" class="flex items-center gap-3 text-base font-semibold tracking-tight text-white">
-        <span class="flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-[#121216] shadow-inner">
-          <svg viewBox="0 0 24 24" class="h-5 w-5" aria-hidden="true">
-            <path fill="#f4f4f6" d="M5.20,12.25 A6.14,6.14 0 0,0 12.25,5.20 A3.28,3.28 0 1,1 18.71,5.29 A3.28,3.28 0 1,1 18.80,11.75 A6.14,6.14 0 0,0 11.75,18.80 A3.28,3.28 0 1,1 5.29,18.71 A3.28,3.28 0 1,1 5.20,12.25Z"/>
-          </svg>
-        </span>
-        <span>Bone</span>
-      </a>
-      <nav class="flex items-center gap-2 sm:gap-4">
-        <a href="#gestures" class="btn btn-ghost btn-sm text-zinc-400 hover:text-white">Gestures</a>
-        <a href="#principles" class="btn btn-ghost btn-sm hidden text-zinc-400 hover:text-white sm:inline-flex">Built-ins</a>
+  <!-- Top Navigation -->
+  <header class="mx-auto max-w-[1120px] px-5 pt-6 sm:px-8">
+    <div class="navbar min-h-0 px-0 py-0">
+      <div class="flex-1">
+        <a href="https://bone.sharath.page/" class="inline-flex items-center gap-3 rounded-xl py-1 pr-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
+          <span class="flex h-9 w-9 items-center justify-center rounded-[11px] bg-primary text-primary-content shadow-sm">
+            <svg viewBox="0 0 24 24" class="h-5 w-5" aria-hidden="true">
+              <path fill="currentColor" d="M5.20,12.25 A6.14,6.14 0 0,0 12.25,5.20 A3.28,3.28 0 1,1 18.71,5.29 A3.28,3.28 0 1,1 18.80,11.75 A6.14,6.14 0 0,0 11.75,18.80 A3.28,3.28 0 1,1 5.29,18.71 A3.28,3.28 0 1,1 5.20,12.25Z" />
+            </svg>
+          </span>
+          <span class="font-display text-lg font-semibold tracking-tight text-base-content">Bone</span>
+        </a>
+      </div>
+      <nav aria-label="Primary" class="flex items-center gap-1 sm:gap-2">
+        <a href="#gestures" class="btn btn-ghost btn-sm font-normal text-[#575d6b] hover:text-base-content">Gestures</a>
+        <a href="#defaults" class="btn btn-ghost btn-sm hidden font-normal text-[#575d6b] hover:text-base-content sm:inline-flex">Defaults</a>
+        <a href="#install" class="btn btn-ghost btn-sm hidden font-normal text-[#575d6b] hover:text-base-content sm:inline-flex">Install</a>
         <a href="https://github.com/tnfssc/bone" target="_blank" rel="noopener noreferrer"
-           class="btn btn-sm rounded-full border border-white/15 bg-white/8 text-white hover:bg-white hover:text-black">
+           class="btn btn-sm btn-ghost border border-[#dde0e7] bg-base-200 font-medium text-base-content hover:border-base-content/25 hover:bg-base-200">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
           </svg>
@@ -73,145 +200,412 @@
     </div>
   </header>
 
-  <!-- Hero -->
-  <main class="mx-auto max-w-5xl px-6">
-    <section class="grid items-center gap-14 py-16 md:grid-cols-12 md:py-24">
-      <div class="space-y-7 md:col-span-7">
-        <div class="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-zinc-300">
-          <span class="h-1.5 w-1.5 rounded-full bg-zinc-200"></span>
-          Android 15+ · ARM64 · Open Source on Chromium
-        </div>
+  <main class="mx-auto max-w-[1120px] px-5 sm:px-8">
 
-        <h1 class="text-4xl font-semibold leading-[1.06] tracking-tight text-white sm:text-6xl">
-          One thumb.<br />
-          <span class="text-zinc-400">Everything at the bottom.</span>
+    <!-- Hero: Direct statement paired with a live interactive Bone phone -->
+    <section class="grid items-center gap-12 pt-12 pb-20 lg:grid-cols-12 lg:gap-10 lg:pt-16 lg:pb-28">
+
+      <!-- Left: Direct statement + install actions -->
+      <div class="lg:col-span-6 lg:pr-4">
+        <h1 class="font-display text-[2.65rem] font-semibold leading-[1.02] tracking-[-0.03em] text-base-content sm:text-[3.75rem] lg:text-[4.1rem]">
+          Browse with one hand.
         </h1>
 
-        <p class="max-w-lg text-base leading-relaxed text-zinc-400 sm:text-lg">
-          Bone is a stripped-back, gesture-first mobile browser built as a thin layer on upstream Chromium.
-          Full-bleed pages under a frosted glass dock, 120Hz gestures, built-in Rust ad blocking, and Brave Search by default — zero bloat.
+        <p class="mt-6 max-w-[44ch] text-[1.0625rem] leading-[1.65] text-[#4b515e]">
+          An Android browser with all its controls in a floating bar at the bottom. Ad blocking, Brave Search, and background playback come ready out of the box.
         </p>
 
-        <div class="flex flex-wrap items-center gap-3 pt-1">
-          <a href="https://github.com/tnfssc/bone/releases/latest/download/bone-arm64-v8a.apk" target="_blank" rel="noopener noreferrer"
-             class="btn btn-lg rounded-full border-0 bg-white px-7 text-sm font-semibold text-black hover:bg-zinc-200">
-            Download APK
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+        <div class="mt-8 flex flex-wrap items-center gap-3">
+          <a href="https://github.com/tnfssc/bone/releases/latest/download/bone-arm64-v8a.apk"
+             target="_blank" rel="noopener noreferrer"
+             class="btn btn-primary btn-lg h-12 min-h-0 px-6 text-[0.9375rem] font-medium">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
             </svg>
+            Download APK
           </a>
-          <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22org.bone.browser%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Ftnfssc%2Fbone%22%2C%22author%22%3A%22tnfssc%22%2C%22name%22%3A%22Bone%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22filterReleaseNotesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22verifyLatestTag%5C%22%3Afalse%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22useLatestAssetDateAsReleaseDate%5C%22%3Afalse%2C%5C%22releaseTitleAsVersion%5C%22%3Afalse%2C%5C%22trackOnly%5C%22%3Afalse%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%22%5C%22%2C%5C%22versionDetection%5C%22%3Afalse%2C%5C%22releaseDateAsVersion%5C%22%3Afalse%2C%5C%22useVersionCodeAsOSVersion%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22arm64-v8a%5C%5C%5C%5C.apk%24%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22appName%5C%22%3A%5C%22%5C%22%2C%5C%22shizukuPretendToBeGooglePlay%5C%22%3Afalse%2C%5C%22allowInsecure%5C%22%3Afalse%2C%5C%22exemptFromBackgroundUpdates%5C%22%3Afalse%2C%5C%22skipUpdateNotifications%5C%22%3Afalse%2C%5C%22about%5C%22%3A%5C%22Gesture-first%20mobile%20browser%20on%20Chromium%20for%20Android%2015%2B%20%28ARM64%29.%5C%22%7D%22%7D" target="_blank" rel="noopener noreferrer"
-             class="btn btn-lg rounded-full border border-white/15 bg-white/8 px-6 text-sm font-medium text-white hover:border-white/30 hover:bg-white/14">
-            Obtainium
-          </a>
-          <a href="https://github.com/tnfssc/bone" target="_blank" rel="noopener noreferrer"
-             class="btn btn-lg rounded-full border border-white/15 bg-transparent px-6 text-sm font-medium text-zinc-200 hover:border-white/30 hover:bg-white/6">
-            View Source
+
+          <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22org.bone.browser%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Ftnfssc%2Fbone%22%2C%22author%22%3A%22tnfssc%22%2C%22name%22%3A%22Bone%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22filterReleaseNotesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22verifyLatestTag%5C%22%3Afalse%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22useLatestAssetDateAsReleaseDate%5C%22%3Afalse%2C%5C%22releaseTitleAsVersion%5C%22%3Afalse%2C%5C%22trackOnly%5C%22%3Afalse%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%22%5C%22%2C%5C%22versionDetection%5C%22%3Afalse%2C%5C%22releaseDateAsVersion%5C%22%3Afalse%2C%5C%22useVersionCodeAsOSVersion%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22arm64-v8a%5C%5C%5C%5C.apk%24%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22appName%5C%22%3A%5C%22%5C%22%2C%5C%22shizukuPretendToBeGooglePlay%5C%22%3Afalse%2C%5C%22allowInsecure%5C%22%3Afalse%2C%5C%22exemptFromBackgroundUpdates%5C%22%3Afalse%2C%5C%22skipUpdateNotifications%5C%22%3Afalse%2C%5C%22about%5C%22%3A%5C%22Gesture-first%20mobile%20browser%20on%20Chromium%20for%20Android%2015%2B%20%28ARM64%29.%5C%22%7D%22%7D"
+             target="_blank" rel="noopener noreferrer"
+             class="btn btn-lg h-12 min-h-0 border border-[#dde0e7] bg-base-200 px-5 text-[0.9375rem] font-medium text-base-content hover:border-base-content/25 hover:bg-base-200">
+            Get via Obtainium
           </a>
         </div>
 
-        <div class="flex flex-wrap gap-x-6 gap-y-2 pt-2 text-xs text-zinc-500">
-          <span>MIT licensed</span>
-          <span>·</span>
-          <span>No Google account nags</span>
-          <span>·</span>
-          <span>No Discover feed</span>
-        </div>
+        <p class="mt-5 text-[0.8125rem] leading-relaxed text-[#575d6b]">
+          Android 15+ (ARM64). Open source on Chromium 160.
+          <a href="https://github.com/tnfssc/bone/releases" target="_blank" rel="noopener noreferrer"
+             class="ml-1 underline decoration-base-content/25 underline-offset-4 transition-colors hover:text-base-content hover:decoration-base-content">
+            Releases
+          </a>
+        </p>
       </div>
 
-      <!-- Interactive Phone Mockup -->
-      <div class="flex justify-center md:col-span-5">
-        <div class="relative w-[290px] rounded-[46px] border border-white/15 bg-[#0e0e11] p-2.5 shadow-[0_32px_90px_rgba(0,0,0,0.85)]">
-          <div class="relative h-[580px] overflow-hidden rounded-[36px] bg-gradient-to-b from-zinc-900 via-[#121216] to-zinc-950">
-            <!-- Status bar -->
-            <div class="flex items-center justify-between px-6 pt-3.5 text-[11px] font-medium text-zinc-400">
-              <span>9:41</span>
-              <div class="h-4 w-16 rounded-full bg-black/80"></div>
-              <div class="flex items-center gap-1.5">
-                <span class="inline-block h-2 w-2 rounded-full bg-zinc-400/70"></span>
-                <span class="inline-block h-2.5 w-4 rounded-sm border border-zinc-400/70 bg-zinc-300/80"></span>
-              </div>
-            </div>
+      <!-- Right: The memorable piece — an interactive Bone phone with gentle autoplay -->
+      <div class="flex flex-col items-center lg:col-span-6 lg:items-end">
+        <div id="phone-demo-root" class="flex flex-col items-center">
+          <!-- Phone Hardware Frame -->
+          <div class="phone-chassis relative w-[312px] rounded-[48px] p-[10px] select-none sm:w-[328px]">
+            <!-- Side hardware buttons -->
+            <span aria-hidden="true" class="absolute -right-[2px] top-[128px] h-14 w-[3px] rounded-r bg-[#2b2d34]"></span>
+            <span aria-hidden="true" class="absolute -right-[2px] top-[200px] h-10 w-[3px] rounded-r bg-[#2b2d34]"></span>
 
-            <!-- Simulated full-bleed article running behind the translucent glass dock -->
-            <div class="space-y-4 px-5 pt-6">
-              <div class="text-[11px] uppercase tracking-widest text-zinc-500">bone.sharath.page</div>
-              <h2 class="text-xl font-semibold leading-snug text-zinc-100">
-                The web, without chrome in the way.
-              </h2>
-              <p class="text-xs leading-relaxed text-zinc-400">
-                Pages run edge-to-edge all the way behind the floating glass bar. Scroll down and both the dock and domain pill glide away cleanly.
-              </p>
-              <div class="rounded-2xl border border-white/8 bg-white/[0.03] p-4">
-                <div class="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
-                  <span>Ad Blocker</span>
-                  <span class="font-mono text-zinc-200">adblock-rust · active</span>
-                </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                  <div class="h-full w-4/5 rounded-full bg-zinc-200"></div>
-                </div>
-                <p class="mt-2.5 text-[11px] text-zinc-500">
-                  24 public filter lists update straight from source. Cosmetic rules, scriptlets, and YouTube quick-fixes built in.
-                </p>
-              </div>
-              <p class="text-xs leading-relaxed text-zinc-400">
-                Swipe horizontally on the dock to glide between live tabs with zero blank frames. Swipe up to enter the dark card switcher and flick cards away.
-              </p>
-              <p class="text-xs leading-relaxed text-zinc-500">
-                Every motion follows your finger and is interruptible at 120Hz.
-              </p>
-            </div>
+            <!-- Screen Viewport -->
+            <div id="phone-screen" class="relative h-[612px] w-full overflow-hidden rounded-[39px] bg-[#0d0d10]">
 
-            <!-- Custom Floating Glass Toast (above bar, never blocking it) -->
-            <div class="absolute inset-x-0 bottom-[118px] flex justify-center px-5">
-              <div class="glass-pill inline-flex items-center gap-3 rounded-full py-1.5 pl-4 pr-2 text-[11px] text-zinc-100">
-                <span>Closed tab</span>
-                <span class="rounded-full bg-white/15 px-2.5 py-0.5 font-semibold text-white">Undo</span>
-              </div>
-            </div>
+              <!-- Autoplay ghost finger indicator -->
+              <div id="autoplay-dot" class="autoplay-dot" aria-hidden="true"></div>
 
-            <!-- Floating Domain Pill -->
-            <div class="absolute inset-x-0 bottom-[78px] flex justify-center">
-              <div class="glass-pill rounded-full px-4 py-1 text-[11px] font-medium text-zinc-200">
-                bone.sharath.page
-              </div>
-            </div>
-
-            <!-- Floating Monochrome Frosted Glass Dock -->
-            <div class="absolute inset-x-3 bottom-4">
-              <div class="glass-pill flex h-[54px] items-center justify-around rounded-full px-2">
-                <!-- Reload -->
-                <svg class="h-[18px] w-[18px] text-zinc-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-                  <polyline points="21 3 21 9 15 9"/>
-                </svg>
-                <!-- Tabs -->
-                <div class="flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border-[1.8px] border-zinc-200 text-[9px] font-bold text-zinc-100">
-                  3
-                </div>
-                <!-- Monochrome Glass Plus -->
-                <div class="flex h-9 w-11 items-center justify-center rounded-full border border-white/20 bg-white/12">
-                  <svg class="h-[18px] w-[18px] text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                    <path d="M12 5v14M5 12h14"/>
+              <!-- Android Status Bar -->
+              <div id="phone-statusbar" class="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-6 pt-3.5 pb-2 text-[11px] font-medium transition-colors duration-200 text-[#16161a]" style="background: linear-gradient(180deg, rgba(250,250,248,0.92) 55%, rgba(250,250,248,0) 100%);">
+                <span>9:41</span>
+                <span class="h-[18px] w-[18px] rounded-full bg-[#0d0d10]" aria-hidden="true"></span>
+                <span class="flex items-center gap-1.5" aria-hidden="true">
+                  <svg class="h-3 w-3" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M1 11.5h2V14H1v-2.5zm3.5-2.5h2V14h-2V9zm3.5-3h2V14H8V6zm3.5-3h2V14h-2V3z"/>
                   </svg>
+                  <span class="inline-block h-[10px] w-[18px] rounded-[3px] border border-current p-[1px]">
+                    <span class="block h-full w-4/5 rounded-[1px] bg-current"></span>
+                  </span>
+                </span>
+              </div>
+
+              <!-- Live Browsing Layer (slides horizontally on dock swipe, scales down into switcher) -->
+              <div id="browsing-stage" class="spring-transform relative h-full w-full origin-center overflow-hidden">
+                <div id="tab-track" class="spring-transform flex h-full w-[300%]">
+
+                  <!-- TAB 0: Light Wikipedia Article -->
+                  <article data-tab-page="0" class="tab-scroll-area relative h-full w-1/3 cursor-grab overflow-y-auto bg-[#fafaf8] px-5 pt-12 pb-36 text-[#18181b] active:cursor-grabbing">
+                    <div class="mb-4 flex items-center justify-between border-b border-black/8 pb-2.5 text-[11px] text-[#666b75]">
+                      <span class="sim-strong font-medium text-[#18181b]">Wikipedia</span>
+                      <span class="sim-muted">Article</span>
+                    </div>
+                    <h2 class="font-display text-[1.45rem] font-semibold leading-[1.14] tracking-tight text-[#111215]">
+                      Voyager Golden Record
+                    </h2>
+                    <p class="mt-3 text-[12.5px] leading-[1.6] text-[#454a54]">
+                      Two gold-plated copper phonograph records carried aboard Voyager 1 and Voyager 2 in 1977, meant for anyone who might find them in interstellar space.
+                    </p>
+                    <div class="sim-card-well mt-4 overflow-hidden rounded-2xl bg-gradient-to-br from-[#dce6f5] via-[#eef2f8] to-[#cfd8e6] p-4">
+                      <div class="flex items-end justify-between">
+                        <div>
+                          <div class="text-[11px] font-medium text-[#2c3f63]">Distance from Earth</div>
+                          <div class="mt-0.5 font-display text-xl font-semibold text-[#111b2e]">15.4B mi</div>
+                        </div>
+                        <svg class="h-11 w-11 text-[#1e4ed8]/80" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+                          <circle cx="22" cy="22" r="16" stroke="currentColor" stroke-width="1.4"/>
+                          <circle cx="22" cy="22" r="9" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.5 2.5"/>
+                          <circle cx="22" cy="22" r="2.5" fill="currentColor"/>
+                          <line x1="22" y1="6" x2="22" y2="38" stroke="currentColor" stroke-width="1" opacity="0.45"/>
+                          <line x1="6" y1="22" x2="38" y2="22" stroke="currentColor" stroke-width="1" opacity="0.45"/>
+                        </svg>
+                      </div>
+                    </div>
+                    <p class="mt-4 text-[12.5px] leading-[1.6] text-[#454a54]">
+                      The discs hold 115 analog images, spoken greetings in 55 languages, whale songs, thunder, footsteps, and 90 minutes of music from Bach to Chuck Berry.
+                    </p>
+                    <p class="mt-3 text-[12.5px] leading-[1.6] text-[#454a54]">
+                      Etched onto the aluminum jacket are playback instructions and a pulsar map marking our sun's position in the galaxy.
+                    </p>
+                    <p class="mt-3 text-[12.5px] leading-[1.6] text-[#454a54]">
+                      Both spacecraft left the heliosphere years ago. Even after their batteries go dark, the records will drift for hundreds of millions of years.
+                    </p>
+                  </article>
+
+                  <!-- TAB 1: Minimal Link Feed -->
+                  <article data-tab-page="1" class="tab-scroll-area relative h-full w-1/3 cursor-grab overflow-y-auto bg-[#f6f6ef] px-5 pt-12 pb-36 text-[#1a1a18] active:cursor-grabbing">
+                    <div class="mb-3 flex items-center justify-between border-b border-black/10 pb-2 text-[11px]">
+                      <span class="sim-strong font-semibold text-[#1a1a18]">Hacker News</span>
+                      <span class="rounded-full bg-black/6 px-2 py-0.5 text-[10px] font-medium text-[#3f444d]">top</span>
+                    </div>
+                    <ol class="space-y-3.5 text-[12px]">
+                      <li class="border-b border-black/6 pb-3">
+                        <div class="sim-strong font-medium leading-snug text-[#111215]">Show HN: A 400-line full-text search engine in C</div>
+                        <div class="sim-muted mt-1 text-[11px] text-[#666a70]">github.com — 312 points</div>
+                      </li>
+                      <li class="border-b border-black/6 pb-3">
+                        <div class="sim-strong font-medium leading-snug text-[#111215]">How Tokyo train timetables stay accurate to 15 seconds</div>
+                        <div class="sim-muted mt-1 text-[11px] text-[#666a70]">transitnotes.jp — 184 points</div>
+                      </li>
+                      <li class="border-b border-black/6 pb-3">
+                        <div class="sim-strong font-medium leading-snug text-[#111215]">Why glass is transparent</div>
+                        <div class="sim-muted mt-1 text-[11px] text-[#666a70]">optics.edu — 229 points</div>
+                      </li>
+                      <li class="border-b border-black/6 pb-3">
+                        <div class="sim-strong font-medium leading-snug text-[#111215]">Replacing my home router with a $35 ARM board</div>
+                        <div class="sim-muted mt-1 text-[11px] text-[#666a70]">netblog.org — 146 points</div>
+                      </li>
+                      <li class="pb-2">
+                        <div class="sim-strong font-medium leading-snug text-[#111215]">The quiet craft of mechanical tide predictors</div>
+                        <div class="sim-muted mt-1 text-[11px] text-[#666a70]">maritime.uk — 91 points</div>
+                      </li>
+                    </ol>
+                  </article>
+
+                  <!-- TAB 2: Dark Live Radio Page -->
+                  <article data-tab-page="2" class="tab-scroll-area relative h-full w-1/3 cursor-grab overflow-y-auto bg-[#121318] px-5 pt-12 pb-36 text-[#f4f4f6] active:cursor-grabbing">
+                    <div class="mb-4 flex items-center justify-between text-[11px] text-white/55">
+                      <span>NTS Live</span>
+                      <span>Channel 1</span>
+                    </div>
+                    <div class="overflow-hidden rounded-2xl bg-gradient-to-br from-[#233252] via-[#1c2233] to-[#121318] p-5 ring-1 ring-white/10">
+                      <div class="flex h-28 items-center justify-center rounded-xl bg-black/25">
+                        <div class="flex items-end gap-1.5" aria-hidden="true">
+                          <span class="h-5 w-1.5 rounded-full bg-white/50"></span>
+                          <span class="h-10 w-1.5 rounded-full bg-white/80"></span>
+                          <span class="h-7 w-1.5 rounded-full bg-white/60"></span>
+                          <span class="h-12 w-1.5 rounded-full bg-white"></span>
+                          <span class="h-8 w-1.5 rounded-full bg-white/75"></span>
+                          <span class="h-4 w-1.5 rounded-full bg-white/45"></span>
+                        </div>
+                      </div>
+                      <h2 class="mt-4 font-display text-lg font-semibold leading-snug text-white">
+                        Floating Points — Late Set
+                      </h2>
+                      <p class="mt-1 text-[11.5px] text-white/60">
+                        London, UK. Playing in background.
+                      </p>
+                      <div class="mt-4 h-1 w-full overflow-hidden rounded-full bg-white/15">
+                        <div class="h-full w-2/5 rounded-full bg-white"></div>
+                      </div>
+                      <div class="mt-1.5 flex justify-between text-[10px] text-white/45">
+                        <span>18:42</span>
+                        <span>46:10</span>
+                      </div>
+                    </div>
+                    <div class="mt-4 space-y-2.5 text-[11.5px] text-white/60">
+                      <div class="flex justify-between border-b border-white/8 pb-2">
+                        <span class="text-white/85">Hiroshi Yoshimura — Green</span>
+                        <span>1986</span>
+                      </div>
+                      <div class="flex justify-between border-b border-white/8 pb-2">
+                        <span class="text-white/85">Midori Takada — Through The Looking Glass</span>
+                        <span>1983</span>
+                      </div>
+                      <div class="flex justify-between">
+                        <span class="text-white/85">Barker — Utility</span>
+                        <span>2019</span>
+                      </div>
+                    </div>
+                  </article>
+
                 </div>
-                <!-- QR Scan -->
-                <svg class="h-[18px] w-[18px] text-zinc-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
-                  <line x1="7" y1="12" x2="17" y2="12" opacity="0.55"/>
+              </div>
+
+              <!-- Dark 3D Card Switcher Overlay (Swipe up from dock or tap tab count) -->
+              <div id="switcher-overlay" class="spring-transform pointer-events-none absolute inset-0 z-20 flex flex-col justify-between bg-[#0d0d10] px-4 pt-12 pb-28 opacity-0">
+                <div class="flex items-center justify-between px-1 text-[12px] text-white/60">
+                  <span id="switcher-count-label">3 open tabs</span>
+                  <span>Flick card up to close</span>
+                </div>
+                <div id="switcher-cards" class="flex flex-1 items-center gap-3 overflow-x-auto px-1 py-4 tab-scroll-area">
+                  <!-- Populated dynamically from tabs -->
+                </div>
+              </div>
+
+              <!-- Bottom-Up Search Sheet Overlay (Tap + or domain pill) -->
+              <div id="search-overlay" class="spring-transform pointer-events-none absolute inset-0 z-30 flex flex-col justify-end bg-[#0d0d10]/94 opacity-0 backdrop-blur-md">
+                <div class="flex flex-1 flex-col justify-end px-4 pb-3">
+                  <!-- Bottom-up suggestions: closest match right above the input -->
+                  <ul id="search-suggestions" class="mb-3 flex flex-col-reverse gap-1 text-[12.5px]">
+                    <!-- Populated by JS -->
+                  </ul>
+
+                  <!-- Search field glued above keyboard -->
+                  <form id="search-form" class="flex items-center gap-2 rounded-full border border-white/15 bg-[#1b1c22] py-2 pr-2 pl-4">
+                    <svg class="h-4 w-4 shrink-0 text-white/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="7"/>
+                      <path d="m20 20-3.5-3.5"/>
+                    </svg>
+                    <input id="search-input" type="text" autocomplete="off" placeholder="Search with Brave or type URL"
+                           class="w-full bg-transparent text-[13px] text-white placeholder-white/45 focus:outline-none" />
+                    <button type="button" id="search-close" class="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/80 hover:bg-white/20">
+                      Done
+                    </button>
+                  </form>
+                </div>
+
+                <!-- Interactive Android keyboard showing 120Hz lockstep -->
+                <div id="sim-keyboard" class="border-t border-white/10 bg-[#141519] px-2.5 pt-2.5 pb-4 text-[11px] text-white/80">
+                  <div class="grid grid-cols-10 gap-1 text-center">
+                    <button type="button" data-key="q" class="rounded bg-white/10 py-1.5 hover:bg-white/20">q</button>
+                    <button type="button" data-key="w" class="rounded bg-white/10 py-1.5 hover:bg-white/20">w</button>
+                    <button type="button" data-key="e" class="rounded bg-white/10 py-1.5 hover:bg-white/20">e</button>
+                    <button type="button" data-key="r" class="rounded bg-white/10 py-1.5 hover:bg-white/20">r</button>
+                    <button type="button" data-key="t" class="rounded bg-white/10 py-1.5 hover:bg-white/20">t</button>
+                    <button type="button" data-key="y" class="rounded bg-white/10 py-1.5 hover:bg-white/20">y</button>
+                    <button type="button" data-key="u" class="rounded bg-white/10 py-1.5 hover:bg-white/20">u</button>
+                    <button type="button" data-key="i" class="rounded bg-white/10 py-1.5 hover:bg-white/20">i</button>
+                    <button type="button" data-key="o" class="rounded bg-white/10 py-1.5 hover:bg-white/20">o</button>
+                    <button type="button" data-key="p" class="rounded bg-white/10 py-1.5 hover:bg-white/20">p</button>
+                  </div>
+                  <div class="mx-3 mt-1.5 grid grid-cols-9 gap-1 text-center">
+                    <button type="button" data-key="a" class="rounded bg-white/10 py-1.5 hover:bg-white/20">a</button>
+                    <button type="button" data-key="s" class="rounded bg-white/10 py-1.5 hover:bg-white/20">s</button>
+                    <button type="button" data-key="d" class="rounded bg-white/10 py-1.5 hover:bg-white/20">d</button>
+                    <button type="button" data-key="f" class="rounded bg-white/10 py-1.5 hover:bg-white/20">f</button>
+                    <button type="button" data-key="g" class="rounded bg-white/10 py-1.5 hover:bg-white/20">g</button>
+                    <button type="button" data-key="h" class="rounded bg-white/10 py-1.5 hover:bg-white/20">h</button>
+                    <button type="button" data-key="j" class="rounded bg-white/10 py-1.5 hover:bg-white/20">j</button>
+                    <button type="button" data-key="k" class="rounded bg-white/10 py-1.5 hover:bg-white/20">k</button>
+                    <button type="button" data-key="l" class="rounded bg-white/10 py-1.5 hover:bg-white/20">l</button>
+                  </div>
+                  <div class="mx-7 mt-1.5 grid grid-cols-7 gap-1 text-center">
+                    <button type="button" data-key="z" class="rounded bg-white/10 py-1.5 hover:bg-white/20">z</button>
+                    <button type="button" data-key="x" class="rounded bg-white/10 py-1.5 hover:bg-white/20">x</button>
+                    <button type="button" data-key="c" class="rounded bg-white/10 py-1.5 hover:bg-white/20">c</button>
+                    <button type="button" data-key="v" class="rounded bg-white/10 py-1.5 hover:bg-white/20">v</button>
+                    <button type="button" data-key="b" class="rounded bg-white/10 py-1.5 hover:bg-white/20">b</button>
+                    <button type="button" data-key="n" class="rounded bg-white/10 py-1.5 hover:bg-white/20">n</button>
+                    <button type="button" data-key="m" class="rounded bg-white/10 py-1.5 hover:bg-white/20">m</button>
+                  </div>
+                  <div class="mt-1.5 flex items-center gap-1.5 px-3">
+                    <button type="button" data-key="backspace" class="rounded bg-white/10 px-2.5 py-1.5 text-[10px] hover:bg-white/20">Del</button>
+                    <button type="button" data-key=" " class="flex-1 rounded bg-white/10 py-1.5 text-center text-[10px] text-white/60 hover:bg-white/20">Brave Search</button>
+                    <button type="button" data-key="go" class="rounded bg-white px-3 py-1.5 text-[10px] font-semibold text-[#0d0d10] hover:bg-white/90">Go</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Frosted-Glass QR Result Sheet (tap QR icon) -->
+              <div id="qr-sheet" class="spring-transform pointer-events-none absolute inset-0 z-35 flex flex-col justify-end bg-black/45 p-4 opacity-0 backdrop-blur-xs">
+                <div class="bone-glass-dark rounded-[26px] p-4">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-medium text-white/60">QR code detected</span>
+                    <button type="button" id="qr-close" class="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-white/80 hover:bg-white/20">Close</button>
+                  </div>
+                  <div class="mt-2 font-code text-[12px] text-white">https://bone.sharath.page/</div>
+                  <div class="mt-4 flex gap-2">
+                    <button type="button" id="qr-open" class="flex-1 rounded-full bg-white py-2 text-[12px] font-semibold text-[#0d0d10] hover:bg-white/90">Open link</button>
+                    <button type="button" id="qr-copy" class="rounded-full bg-white/14 px-4 py-2 text-[12px] font-medium text-white hover:bg-white/22">Copy</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Minimal Frosted-Glass Menu Sheet (tap Menu icon) -->
+              <div id="menu-sheet" class="spring-transform pointer-events-none absolute inset-0 z-35 flex flex-col justify-end bg-black/35 p-4 pb-22 opacity-0">
+                <div class="bone-glass-dark rounded-[24px] p-2 text-[12.5px]">
+                  <button type="button" id="menu-new-tab" class="flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-left hover:bg-white/10">
+                    <span>New tab</span>
+                    <span class="text-[11px] text-white/50">Search</span>
+                  </button>
+                  <button type="button" id="menu-darken" class="flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-left hover:bg-white/10">
+                    <span>Darken websites</span>
+                    <span id="menu-darken-state" class="rounded-full bg-white/12 px-2 py-0.5 text-[10.5px] text-white/75">Off</span>
+                  </button>
+                  <div class="flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-white/70">
+                    <span>Ad blocker</span>
+                    <span class="text-[11px] text-white/50">24 lists on</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Floating Frosted-Glass Undo Toast (always clears the dock) -->
+              <div id="undo-toast" class="spring-transform pointer-events-none absolute inset-x-0 bottom-[122px] z-30 flex justify-center px-5 opacity-0 translate-y-2">
+                <div class="bone-glass-dark pointer-events-auto inline-flex items-center gap-3 rounded-full py-1.5 pr-2 pl-4 text-[11.5px]">
+                  <span id="undo-toast-text">Closed tab</span>
+                  <button type="button" id="undo-btn" class="rounded-full bg-white/16 px-2.5 py-0.5 font-semibold text-white hover:bg-white/25">
+                    Undo
+                  </button>
+                </div>
+              </div>
+
+              <!-- Subtle bottom reveal trigger only when manually hidden -->
+              <button type="button" id="manual-reveal-btn"
+                      class="spring-transform pointer-events-none absolute inset-x-10 bottom-3 z-30 flex cursor-pointer items-center justify-center gap-2 rounded-full bg-[#0d0d10]/80 px-3 py-1.5 text-[11px] font-medium text-white/90 opacity-0 backdrop-blur-md">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <path d="m18 15-6-6-6 6"/>
                 </svg>
-                <!-- Menu -->
-                <svg class="h-[18px] w-[18px] text-zinc-200" viewBox="0 0 24 24" fill="currentColor">
-                  <circle cx="12" cy="6" r="1.7"/>
-                  <circle cx="12" cy="12" r="1.7"/>
-                  <circle cx="12" cy="18" r="1.7"/>
-                </svg>
+                Show bar
+              </button>
+
+              <!-- Floating Chrome Container (Domain Pill + 5-Button Glass Dock) -->
+              <div id="chrome-stack" class="spring-transform absolute inset-x-0 bottom-0 z-25 flex flex-col items-center px-3.5 pb-4">
+
+                <!-- Floating Domain Pill (tap for search, drag down to hide) -->
+                <button type="button" id="domain-pill"
+                        class="bone-glass-light mb-2 cursor-pointer touch-none rounded-full px-3.5 py-1 text-[11.5px] font-medium tracking-[-0.01em] transition-colors">
+                  en.wikipedia.org
+                </button>
+
+                <!-- Floating Five-Button Frosted Glass Dock -->
+                <div id="bone-dock"
+                     class="bone-glass-light flex h-[54px] w-full touch-none items-center justify-around rounded-full px-1.5 cursor-grab active:cursor-grabbing"
+                     aria-label="Interactive Bone bottom dock. Drag left or right to switch tabs, drag up for the card switcher, or drag down to hide.">
+                  <!-- 1. Reload -->
+                  <button type="button" data-dock-action="reload" aria-label="Reload page"
+                          class="flex h-10 w-10 items-center justify-center rounded-full transition-opacity hover:opacity-70">
+                    <svg id="reload-icon" class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                      <polyline points="21 3 21 9 15 9"/>
+                    </svg>
+                  </button>
+
+                  <!-- 2. Tab Count -->
+                  <button type="button" data-dock-action="switcher" aria-label="Open tab switcher"
+                          class="flex h-10 w-10 items-center justify-center rounded-full transition-opacity hover:opacity-70">
+                    <span id="dock-tab-count" class="flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border-[1.8px] border-current text-[9.5px] font-semibold leading-none">
+                      3
+                    </span>
+                  </button>
+
+                  <!-- 3. Plus / Bottom Search -->
+                  <button type="button" data-dock-action="search" aria-label="Search in a new tab"
+                          class="flex h-10 w-11 items-center justify-center rounded-full bg-current/[0.08] transition-opacity hover:opacity-80">
+                    <svg class="h-[19px] w-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14"/>
+                    </svg>
+                  </button>
+
+                  <!-- 4. QR Scan -->
+                  <button type="button" data-dock-action="scan" aria-label="Scan QR code"
+                          class="flex h-10 w-10 items-center justify-center rounded-full transition-opacity hover:opacity-70">
+                    <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+                      <line x1="7" y1="12" x2="17" y2="12" opacity="0.55"/>
+                    </svg>
+                  </button>
+
+                  <!-- 5. Menu -->
+                  <button type="button" data-dock-action="menu" aria-label="Browser menu"
+                          class="flex h-10 w-10 items-center justify-center rounded-full transition-opacity hover:opacity-70">
+                    <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <circle cx="12" cy="6" r="1.65"/>
+                      <circle cx="12" cy="12" r="1.65"/>
+                      <circle cx="12" cy="18" r="1.65"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Gesture Home Bar -->
+              <div class="pointer-events-none absolute inset-x-0 bottom-1.5 z-30 flex justify-center">
+                <span class="h-[3.5px] w-24 rounded-full bg-current opacity-20"></span>
               </div>
             </div>
+          </div>
 
-            <!-- Home indicator -->
-            <div class="absolute inset-x-0 bottom-1.5 flex justify-center">
-              <div class="h-1 w-24 rounded-full bg-white/25"></div>
+          <!-- Tactile Demo Controls (DaisyUI join) -->
+          <div class="mt-5 flex flex-col items-center gap-2.5">
+            <div class="join rounded-full border border-[#dde0e7] bg-base-200 p-1 shadow-xs" role="group" aria-label="Try Bone gestures">
+              <button type="button" data-demo="next-tab" class="btn btn-xs join-item rounded-full border-0 bg-transparent px-3 font-medium text-[#4b515e] hover:bg-base-100 hover:text-base-content">
+                Next tab
+              </button>
+              <button type="button" data-demo="switcher" class="btn btn-xs join-item rounded-full border-0 bg-transparent px-3 font-medium text-[#4b515e] hover:bg-base-100 hover:text-base-content">
+                Tabs
+              </button>
+              <button type="button" data-demo="search" class="btn btn-xs join-item rounded-full border-0 bg-transparent px-3 font-medium text-[#4b515e] hover:bg-base-100 hover:text-base-content">
+                Search
+              </button>
+              <button type="button" data-demo="hide" class="btn btn-xs join-item rounded-full border-0 bg-transparent px-3 font-medium text-[#4b515e] hover:bg-base-100 hover:text-base-content">
+                Hide bar
+              </button>
+            </div>
+            <div class="flex items-center gap-2 text-center text-xs text-[#575d6b]">
+              <p id="demo-status">Try it yourself — drag the bar, swipe cards, or scroll.</p>
+              <button type="button" id="replay-demo-btn" class="hidden shrink-0 font-medium text-base-content underline decoration-base-content/30 underline-offset-3 hover:decoration-base-content">
+                Replay
+              </button>
             </div>
           </div>
         </div>
@@ -219,112 +613,953 @@
     </section>
 
     <!-- Gestures -->
-    <section id="gestures" class="border-t border-white/8 py-16">
-      <div class="mb-10 max-w-xl">
-        <p class="text-xs font-medium uppercase tracking-widest text-zinc-500">Motion is the product</p>
-        <h2 class="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          Designed for one hand, never the top corner.
-        </h2>
-      </div>
-
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div class="glass-surface rounded-2xl p-6">
-          <div class="text-xs font-mono text-zinc-500">01 / SWIPE LEFT &amp; RIGHT</div>
-          <h3 class="mt-3 text-base font-semibold text-white">Instant tab glide</h3>
-          <p class="mt-2 text-sm leading-relaxed text-zinc-400">
-            Drag across the floating glass dock to slide between adjacent tabs. Neighbor thumbnails stay hot in GPU memory so you never swipe into a blank sheet.
+    <section id="gestures" class="border-t border-[#e2e5ec] py-16 lg:py-24">
+      <div class="grid gap-10 lg:grid-cols-12 lg:gap-12">
+        <div class="lg:col-span-4">
+          <h2 class="font-display text-3xl font-semibold leading-[1.1] tracking-[-0.025em] text-base-content sm:text-[2.15rem]">
+            Built around your thumb.
+          </h2>
+          <p class="mt-4 max-w-[34ch] text-[0.95rem] leading-[1.65] text-[#575d6b]">
+            No stretching for top corners. Every gesture follows your finger and can be canceled halfway through.
           </p>
         </div>
 
-        <div class="glass-surface rounded-2xl p-6">
-          <div class="text-xs font-mono text-zinc-500">02 / SWIPE UP</div>
-          <h3 class="mt-3 text-base font-semibold text-white">Interruptible card switcher</h3>
-          <p class="mt-2 text-sm leading-relaxed text-zinc-400">
-            Pull up from the dock into a dark, spring-driven card carousel. Flick any card up to close it with a floating Undo pill that stays clear of the dock.
-          </p>
-        </div>
+        <div class="lg:col-span-8">
+          <dl class="divide-y divide-[#eceef3] rounded-3xl bg-base-200 px-6 sm:px-8">
 
-        <div class="glass-surface rounded-2xl p-6">
-          <div class="text-xs font-mono text-zinc-500">03 / TAP + OR DOMAIN PILL</div>
-          <h3 class="mt-3 text-base font-semibold text-white">Bottom-up search</h3>
-          <p class="mt-2 text-sm leading-relaxed text-zinc-400">
-            Search opens right above your keyboard in 120Hz lockstep, with suggestions stacked bottom-up so the best match lands right under your thumb.
-          </p>
+            <div class="grid gap-2 py-6 sm:grid-cols-12 sm:items-baseline sm:gap-6">
+              <dt class="flex items-center gap-3 font-medium text-base-content sm:col-span-5">
+                <svg class="h-5 w-5 shrink-0 text-[#575d6b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14m-4-4 4 4-4 4M9 8l-4 4 4 4"/>
+                </svg>
+                <span>Swipe the bar sideways</span>
+              </dt>
+              <dd class="text-[0.9375rem] leading-[1.6] text-[#4b515e] sm:col-span-7">
+                Slide straight to the next tab while the bar stays put. Neighboring pages stay ready, so you never swipe onto a blank screen.
+              </dd>
+            </div>
+
+            <div class="grid gap-2 py-6 sm:grid-cols-12 sm:items-baseline sm:gap-6">
+              <dt class="flex items-center gap-3 font-medium text-base-content sm:col-span-5">
+                <svg class="h-5 w-5 shrink-0 text-[#575d6b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19V5m-5 5 5-5 5 5"/>
+                </svg>
+                <span>Swipe up for tabs</span>
+              </dt>
+              <dd class="text-[0.9375rem] leading-[1.6] text-[#4b515e] sm:col-span-7">
+                Pull up from the bar to fan out your open tabs. Flick any card off the top to close it, and tap Undo right above the bar if you change your mind.
+              </dd>
+            </div>
+
+            <div class="grid gap-2 py-6 sm:grid-cols-12 sm:items-baseline sm:gap-6">
+              <dt class="flex items-center gap-3 font-medium text-base-content sm:col-span-5">
+                <svg class="h-5 w-5 shrink-0 text-[#575d6b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 20V4m-4 4 4-4 4 4M6 4h12"/>
+                </svg>
+                <span>Pull all the way up to close</span>
+              </dt>
+              <dd class="text-[0.9375rem] leading-[1.6] text-[#4b515e] sm:col-span-7">
+                Keep pulling into the top third of the screen to close the current tab in one sweep and land on the next. Pull back down to cancel.
+              </dd>
+            </div>
+
+            <div class="grid gap-2 py-6 sm:grid-cols-12 sm:items-baseline sm:gap-6">
+              <dt class="flex items-center gap-3 font-medium text-base-content sm:col-span-5">
+                <svg class="h-5 w-5 shrink-0 text-[#575d6b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="6.5"/>
+                  <path d="m19.5 19.5-3.6-3.6"/>
+                </svg>
+                <span>Tap + or the site name</span>
+              </dt>
+              <dd class="text-[0.9375rem] leading-[1.6] text-[#4b515e] sm:col-span-7">
+                Search opens right above your keyboard, with the closest matches at the bottom where your thumb already is.
+              </dd>
+            </div>
+
+            <div class="grid gap-2 py-6 sm:grid-cols-12 sm:items-baseline sm:gap-6">
+              <dt class="flex items-center gap-3 font-medium text-base-content sm:col-span-5">
+                <svg class="h-5 w-5 shrink-0 text-[#575d6b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5v14m-5-5 5 5 5-5"/>
+                </svg>
+                <span>Swipe down to hide the bar</span>
+              </dt>
+              <dd class="text-[0.9375rem] leading-[1.6] text-[#4b515e] sm:col-span-7">
+                Using a site with its own bottom bar? Pull Bone's bar down to tuck it away across scrolls. Swipe up with two fingers to bring it back.
+              </dd>
+            </div>
+
+          </dl>
         </div>
       </div>
     </section>
 
-    <!-- Built-ins / Principles -->
-    <section id="principles" class="border-t border-white/8 py-16">
-      <div class="mb-10 max-w-xl">
-        <p class="text-xs font-medium uppercase tracking-widest text-zinc-500">Defaults that just work</p>
-        <h2 class="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          Not a feature list. A clean baseline.
+    <!-- Defaults -->
+    <section id="defaults" class="border-t border-[#e2e5ec] py-16 lg:py-24">
+      <div class="max-w-xl">
+        <h2 class="font-display text-3xl font-semibold leading-[1.1] tracking-[-0.025em] text-base-content sm:text-[2.15rem]">
+          Good defaults, little else.
         </h2>
-      </div>
-
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div class="glass-surface rounded-2xl p-6">
-          <h3 class="text-base font-semibold text-white">Rust ad &amp; tracker blocking</h3>
-          <p class="mt-2 text-sm leading-relaxed text-zinc-400">
-            Powered by Brave's <code class="text-zinc-200">adblock-rust</code> engine with network filtering, cosmetic hiding, scriptlets, and 24 public filter lists that refresh directly from upstream sources.
-          </p>
-        </div>
-
-        <div class="glass-surface rounded-2xl p-6">
-          <h3 class="text-base font-semibold text-white">Brave Search by default</h3>
-          <p class="mt-2 text-sm leading-relaxed text-zinc-400">
-            Independent search index out of the box, zero Google sign-in prompts, third-party cookies blocked, and Chrome clutter stripped from the menu and Settings.
-          </p>
-        </div>
-
-        <div class="glass-surface rounded-2xl p-6">
-          <h3 class="text-base font-semibold text-white">Background media play</h3>
-          <p class="mt-2 text-sm leading-relaxed text-zinc-400">
-            Audible video and audio keep playing when you lock your screen or switch apps — with media notification controls that work after long pauses.
-          </p>
-        </div>
-
-        <div class="glass-surface rounded-2xl p-6">
-          <h3 class="text-base font-semibold text-white">Thin layer on Chromium</h3>
-          <p class="mt-2 text-sm leading-relaxed text-zinc-400">
-            Full Chromium security, speed, and web compatibility with a minimal set of hook patches so Bone tracks upstream releases cleanly.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Footer CTA -->
-    <section class="border-t border-white/8 py-16 text-center">
-      <div class="glass-surface mx-auto max-w-2xl rounded-3xl px-8 py-12">
-        <div class="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/15 bg-[#0d0d10] shadow-xl">
-          <svg viewBox="0 0 24 24" class="h-8 w-8" aria-hidden="true">
-            <path fill="#f4f4f6" d="M5.20,12.25 A6.14,6.14 0 0,0 12.25,5.20 A3.28,3.28 0 1,1 18.71,5.29 A3.28,3.28 0 1,1 18.80,11.75 A6.14,6.14 0 0,0 11.75,18.80 A3.28,3.28 0 1,1 5.29,18.71 A3.28,3.28 0 1,1 5.20,12.25Z"/>
-          </svg>
-        </div>
-        <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Try Bone on Android 15+</h2>
-        <p class="mx-auto mt-3 max-w-md text-sm text-zinc-400">
-          ARM64 release builds, open source under MIT. Inspect the patches, build from source, or grab the latest APK on GitHub.
+        <p class="mt-4 text-[0.95rem] leading-[1.65] text-[#575d6b]">
+          Plain Chromium underneath, with the parts you actually want turned on and the clutter taken out.
         </p>
-        <div class="mt-7 flex flex-wrap justify-center gap-3">
-          <a href="https://github.com/tnfssc/bone/releases" target="_blank" rel="noopener noreferrer"
-             class="btn rounded-full border-0 bg-white px-7 text-sm font-semibold text-black hover:bg-zinc-200">
-            Latest Release
-          </a>
-          <a href="https://github.com/tnfssc/bone" target="_blank" rel="noopener noreferrer"
-             class="btn rounded-full border border-white/15 bg-transparent px-6 text-sm font-medium text-zinc-200 hover:bg-white/8">
-            github.com/tnfssc/bone
-          </a>
+      </div>
+
+      <div class="mt-10 grid gap-6 lg:grid-cols-12">
+        <!-- Included -->
+        <div class="rounded-3xl bg-base-200 p-7 sm:p-9 lg:col-span-7">
+          <h3 class="font-display text-xl font-semibold tracking-tight text-base-content">Included</h3>
+          <ul class="mt-6 space-y-5">
+            <li>
+              <div class="font-medium text-base-content">Ad and tracker blocker</div>
+              <p class="mt-1 text-[0.925rem] leading-[1.6] text-[#4b515e]">
+                Blocks ads, trackers, and popups on load — including on YouTube — using public filter lists that update on their own.
+              </p>
+            </li>
+            <li>
+              <div class="font-medium text-base-content">Brave Search</div>
+              <p class="mt-1 text-[0.925rem] leading-[1.6] text-[#4b515e]">
+                Set as the default search engine from the first launch. Switch engines in Settings anytime.
+              </p>
+            </li>
+            <li>
+              <div class="font-medium text-base-content">Background playback</div>
+              <p class="mt-1 text-[0.925rem] leading-[1.6] text-[#4b515e]">
+                Videos and audio keep playing when you lock your phone or switch apps, with working lock-screen controls.
+              </p>
+            </li>
+            <li>
+              <div class="font-medium text-base-content">QR scanner</div>
+              <p class="mt-1 text-[0.925rem] leading-[1.6] text-[#4b515e]">
+                Built into the bottom bar. Point, scan, and open the link or copy the text.
+              </p>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Removed -->
+        <div class="rounded-3xl bg-[#e7e9ef] p-7 sm:p-9 lg:col-span-5">
+          <h3 class="font-display text-xl font-semibold tracking-tight text-base-content">Removed</h3>
+          <ul class="mt-6 space-y-4 text-[0.925rem] leading-[1.6] text-[#404551]">
+            <li class="flex items-start gap-3">
+              <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-base-content/45" aria-hidden="true"></span>
+              <span>Google sign-in prompts and setup screens</span>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-base-content/45" aria-hidden="true"></span>
+              <span>The Discover news feed and sponsored shortcuts</span>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-base-content/45" aria-hidden="true"></span>
+              <span>Usage metrics and crash reporting</span>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-base-content/45" aria-hidden="true"></span>
+              <span>Third-party cookies and background page preloading</span>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-base-content/45" aria-hidden="true"></span>
+              <span>Extra Chrome menus and promo banners</span>
+            </li>
+          </ul>
         </div>
       </div>
     </section>
+
+    <!-- Install -->
+    <section id="install" class="border-t border-[#e2e5ec] py-16 lg:py-24">
+      <div class="rounded-[28px] bg-primary p-8 text-primary-content sm:p-12">
+        <div class="grid items-center gap-8 lg:grid-cols-12">
+          <div class="lg:col-span-7">
+            <h2 class="font-display text-3xl font-semibold leading-[1.1] tracking-[-0.025em] text-white sm:text-[2.25rem]">
+              Get Bone
+            </h2>
+            <p class="mt-3 max-w-[44ch] text-[0.95rem] leading-[1.65] text-white/70">
+              Download the Android 15+ APK directly, or add Bone to Obtainium to get updates automatically.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-3 lg:col-span-5 lg:justify-end">
+            <a href="https://github.com/tnfssc/bone/releases/latest/download/bone-arm64-v8a.apk"
+               target="_blank" rel="noopener noreferrer"
+               class="btn btn-lg h-12 min-h-0 border-0 bg-white px-6 text-[0.9375rem] font-medium text-[#0d0d10] hover:bg-white/90">
+              Download APK
+            </a>
+            <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22org.bone.browser%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Ftnfssc%2Fbone%22%2C%22author%22%3A%22tnfssc%22%2C%22name%22%3A%22Bone%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22filterReleaseNotesByRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22verifyLatestTag%5C%22%3Afalse%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22useLatestAssetDateAsReleaseDate%5C%22%3Afalse%2C%5C%22releaseTitleAsVersion%5C%22%3Afalse%2C%5C%22trackOnly%5C%22%3Afalse%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%22%5C%22%2C%5C%22versionDetection%5C%22%3Afalse%2C%5C%22releaseDateAsVersion%5C%22%3Afalse%2C%5C%22useVersionCodeAsOSVersion%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22arm64-v8a%5C%5C%5C%5C.apk%24%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%2C%5C%22appName%5C%22%3A%5C%22%5C%22%2C%5C%22shizukuPretendToBeGooglePlay%5C%22%3Afalse%2C%5C%22allowInsecure%5C%22%3Afalse%2C%5C%22exemptFromBackgroundUpdates%5C%22%3Afalse%2C%5C%22skipUpdateNotifications%5C%22%3Afalse%2C%5C%22about%5C%22%3A%5C%22Gesture-first%20mobile%20browser%20on%20Chromium%20for%20Android%2015%2B%20%28ARM64%29.%5C%22%7D%22%7D"
+               target="_blank" rel="noopener noreferrer"
+               class="btn btn-lg h-12 min-h-0 border border-white/20 bg-white/10 px-5 text-[0.9375rem] font-medium text-white hover:border-white/35 hover:bg-white/15">
+              Obtainium
+            </a>
+          </div>
+        </div>
+
+        <!-- DaisyUI Collapse: Build from source -->
+        <div class="collapse collapse-arrow mt-8 rounded-2xl border border-white/12 bg-white/[0.04]">
+          <input type="checkbox" aria-label="Show build from source instructions" />
+          <div class="collapse-title py-4 text-sm font-medium text-white/90">
+            Build it yourself
+          </div>
+          <div class="collapse-content text-sm text-white/75">
+            <p class="mb-3 max-w-[60ch] text-[0.875rem] leading-relaxed text-white/65">
+              Checksums are published next to each APK on GitHub. To build from source:
+            </p>
+            <pre class="overflow-x-auto rounded-xl bg-black/45 p-4 font-code text-[0.8125rem] leading-relaxed text-[#e6e8ed]"><code>git clone https://github.com/tnfssc/bone.git &amp;&amp; cd bone
+scripts/sync.sh
+scripts/apply_patches.sh apply
+scripts/apply_branding.sh
+scripts/build.sh rel-arm64 chrome_public_apk</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
-  <footer class="border-t border-white/8 py-8 text-center text-xs text-zinc-500">
-    <div class="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 px-6 sm:flex-row">
-      <span>Bone · <a href="https://bone.sharath.page/" class="hover:text-zinc-300">bone.sharath.page</a></span>
-      <span>MIT License · Built on Chromium · <a href="https://github.com/tnfssc/bone" class="hover:text-zinc-300">github.com/tnfssc/bone</a></span>
+  <!-- Quiet Footer -->
+  <footer class="mx-auto max-w-[1120px] px-5 pt-4 pb-12 sm:px-8">
+    <div class="flex flex-col items-start justify-between gap-3 border-t border-[#e2e5ec] pt-6 text-[0.8125rem] text-[#575d6b] sm:flex-row sm:items-center">
+      <span>Bone is open source (MIT) and built on Chromium.</span>
+      <div class="flex items-center gap-5">
+        <a href="https://github.com/tnfssc/bone/releases" target="_blank" rel="noopener noreferrer" class="hover:text-base-content">Releases</a>
+        <a href="https://github.com/tnfssc/bone" target="_blank" rel="noopener noreferrer" class="hover:text-base-content">GitHub</a>
+        <a href="https://bone.sharath.page/" class="hover:text-base-content">bone.sharath.page</a>
+      </div>
     </div>
   </footer>
+
+  <!-- Interactive Bone Phone Simulator + Interruptible Autoplay -->
+  <script>
+    (() => {
+      const INITIAL_TABS = [
+        {
+          id: 0,
+          host: "en.wikipedia.org",
+          title: "Voyager Golden Record",
+          theme: "light",
+          previewBg: "#fafaf8",
+          previewInk: "#18181b",
+          previewSub: "15.4B miles from Earth"
+        },
+        {
+          id: 1,
+          host: "news.ycombinator.com",
+          title: "Hacker News",
+          theme: "light",
+          previewBg: "#f6f6ef",
+          previewInk: "#1a1a18",
+          previewSub: "Show HN: A 400-line search engine in C"
+        },
+        {
+          id: 2,
+          host: "nts.live",
+          title: "Floating Points — Late Set",
+          theme: "dark",
+          previewBg: "#171c2b",
+          previewInk: "#f4f4f6",
+          previewSub: "Channel 1, playing in background"
+        }
+      ];
+
+      const SUGGESTIONS = [
+        { title: "brave.com", sub: "Default search", tabId: 1 },
+        { title: "nts.live", sub: "Open tab", tabId: 2 },
+        { title: "en.wikipedia.org", sub: "Open tab", tabId: 0 },
+        { title: "news.ycombinator.com", sub: "Open tab", tabId: 1 }
+      ];
+
+      let tabs = INITIAL_TABS.map(t => ({ ...t }));
+      let activeIndex = 0;
+      let mode = "browse"; // "browse" | "switcher" | "search"
+      let dockHidden = false;
+      let darkenPages = false;
+      let closedTabBackup = null;
+      let toastTimer = null;
+
+      // Autoplay state
+      let autoplaying = false;
+      let autoplayRunId = 0;
+      const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const demoRoot = document.getElementById("phone-demo-root");
+      const phoneScreen = document.getElementById("phone-screen");
+      const autoplayDot = document.getElementById("autoplay-dot");
+      const statusbar = document.getElementById("phone-statusbar");
+      const browsingStage = document.getElementById("browsing-stage");
+      const tabTrack = document.getElementById("tab-track");
+      const switcherOverlay = document.getElementById("switcher-overlay");
+      const switcherCards = document.getElementById("switcher-cards");
+      const switcherCountLabel = document.getElementById("switcher-count-label");
+      const searchOverlay = document.getElementById("search-overlay");
+      const searchInput = document.getElementById("search-input");
+      const searchForm = document.getElementById("search-form");
+      const searchSuggestions = document.getElementById("search-suggestions");
+      const searchClose = document.getElementById("search-close");
+      const simKeyboard = document.getElementById("sim-keyboard");
+      const qrSheet = document.getElementById("qr-sheet");
+      const qrClose = document.getElementById("qr-close");
+      const qrOpen = document.getElementById("qr-open");
+      const qrCopy = document.getElementById("qr-copy");
+      const menuSheet = document.getElementById("menu-sheet");
+      const menuNewTab = document.getElementById("menu-new-tab");
+      const menuDarken = document.getElementById("menu-darken");
+      const menuDarkenState = document.getElementById("menu-darken-state");
+      const chromeStack = document.getElementById("chrome-stack");
+      const domainPill = document.getElementById("domain-pill");
+      const boneDock = document.getElementById("bone-dock");
+      const dockTabCount = document.getElementById("dock-tab-count");
+      const manualRevealBtn = document.getElementById("manual-reveal-btn");
+      const undoToast = document.getElementById("undo-toast");
+      const undoToastText = document.getElementById("undo-toast-text");
+      const undoBtn = document.getElementById("undo-btn");
+      const demoStatus = document.getElementById("demo-status");
+      const replayDemoBtn = document.getElementById("replay-demo-btn");
+      const reloadIcon = document.getElementById("reload-icon");
+      const pageNodes = Array.from(document.querySelectorAll("[data-tab-page]"));
+
+      function setStatus(text) {
+        demoStatus.textContent = text;
+      }
+
+      function stopAutoplay(silent = false) {
+        if (!autoplaying) return;
+        autoplaying = false;
+        autoplayRunId += 1;
+        autoplayDot.style.opacity = "0";
+        autoplayDot.classList.remove("is-pressed");
+        replayDemoBtn.classList.remove("hidden");
+        if (!silent) {
+          setStatus("Drag the bar sideways, up, or down.");
+        }
+      }
+
+      // Immediately hand over control on ANY direct user input on the phone or controls
+      ["pointerdown", "wheel", "touchstart"].forEach(evt => {
+        demoRoot.addEventListener(evt, (e) => {
+          if (e.target && e.target.id === "replay-demo-btn") return;
+          stopAutoplay(false);
+        }, { capture: true, passive: true });
+      });
+
+      function currentTab() {
+        return tabs[activeIndex] || tabs[0];
+      }
+
+      function hideSheets() {
+        qrSheet.style.opacity = "0";
+        qrSheet.style.pointerEvents = "none";
+        menuSheet.style.opacity = "0";
+        menuSheet.style.pointerEvents = "none";
+      }
+
+      function applyGlassTheme(isDark) {
+        const addCls = isDark ? "bone-glass-dark" : "bone-glass-light";
+        const remCls = isDark ? "bone-glass-light" : "bone-glass-dark";
+        [domainPill, boneDock].forEach(el => {
+          el.classList.remove(remCls);
+          el.classList.add(addCls);
+        });
+        statusbar.style.color = isDark ? "#f4f4f6" : "#16161a";
+        statusbar.style.background = isDark
+          ? "linear-gradient(180deg, rgba(18,19,24,0.92) 55%, rgba(18,19,24,0) 100%)"
+          : "linear-gradient(180deg, rgba(250,250,248,0.92) 55%, rgba(250,250,248,0) 100%)";
+      }
+
+      function renderTabs() {
+        const tab = currentTab();
+        if (!tab) return;
+        dockTabCount.textContent = String(tabs.length);
+        domainPill.textContent = tab.host;
+        tabTrack.style.transform = `translate3d(-${tab.id * (100 / 3)}%, 0, 0)`;
+
+        pageNodes.forEach(p => {
+          const isNativeDark = p.dataset.tabPage === "2";
+          p.classList.toggle("sim-darkened", darkenPages && !isNativeDark);
+        });
+        menuDarkenState.textContent = darkenPages ? "On" : "Off";
+
+        const isDarkSurface = mode === "switcher" || mode === "search" || tab.theme === "dark" || darkenPages;
+        applyGlassTheme(isDarkSurface);
+
+        if (dockHidden && mode === "browse") {
+          chromeStack.style.transform = "translate3d(0, 128px, 0)";
+          chromeStack.style.opacity = "0";
+          chromeStack.style.pointerEvents = "none";
+          manualRevealBtn.style.opacity = "1";
+          manualRevealBtn.style.pointerEvents = "auto";
+        } else if (mode === "search") {
+          chromeStack.style.transform = "translate3d(0, 110px, 0)";
+          chromeStack.style.opacity = "0";
+          chromeStack.style.pointerEvents = "none";
+          manualRevealBtn.style.opacity = "0";
+          manualRevealBtn.style.pointerEvents = "none";
+        } else {
+          chromeStack.style.transform = "translate3d(0, 0, 0)";
+          chromeStack.style.opacity = "1";
+          chromeStack.style.pointerEvents = "auto";
+          manualRevealBtn.style.opacity = "0";
+          manualRevealBtn.style.pointerEvents = "none";
+        }
+
+        domainPill.style.opacity = mode === "switcher" ? "0" : "1";
+        domainPill.style.pointerEvents = mode === "switcher" ? "none" : "auto";
+      }
+
+      function renderSwitcherCards() {
+        switcherCountLabel.textContent = `${tabs.length} open ${tabs.length === 1 ? "tab" : "tabs"}`;
+        switcherCards.innerHTML = "";
+        tabs.forEach((tab, idx) => {
+          const card = document.createElement("div");
+          card.className = "spring-transform relative flex h-[340px] w-[205px] shrink-0 cursor-pointer flex-col justify-between overflow-hidden rounded-[26px] p-4 shadow-2xl ring-1 ring-white/15";
+          card.style.background = (darkenPages && tab.theme === "light") ? "#1a1c22" : tab.previewBg;
+          card.style.color = (darkenPages && tab.theme === "light") ? "#f4f4f6" : tab.previewInk;
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="truncate text-[11px] font-medium opacity-65">${tab.host}</span>
+              ${tabs.length > 1 ? `<button type="button" data-close-card="${idx}" aria-label="Close ${tab.host}" class="flex h-6 w-6 items-center justify-center rounded-full bg-current/10 text-xs hover:bg-current/20">&times;</button>` : ""}
+            </div>
+            <div>
+              <div class="font-display text-[1.05rem] font-semibold leading-snug">${tab.title}</div>
+              <div class="mt-2 text-[11px] opacity-60">${tab.previewSub}</div>
+            </div>
+            <div class="h-1.5 w-12 rounded-full bg-current opacity-15"></div>
+          `;
+
+          let startY = 0;
+          let draggingCard = false;
+          let movedCard = false;
+
+          card.addEventListener("pointerdown", (e) => {
+            if (e.target.closest("[data-close-card]")) return;
+            startY = e.clientY;
+            draggingCard = true;
+            movedCard = false;
+            card.setPointerCapture(e.pointerId);
+            card.classList.add("dragging");
+          });
+
+          card.addEventListener("pointermove", (e) => {
+            if (!draggingCard) return;
+            const dy = e.clientY - startY;
+            if (Math.abs(dy) > 6) movedCard = true;
+            if (dy < 0 && tabs.length > 1) {
+              card.style.transform = `translate3d(0, ${dy}px, 0) scale(${Math.max(0.92, 1 + dy / 900)})`;
+              card.style.opacity = String(Math.max(0.35, 1 + dy / 260));
+            }
+          });
+
+          card.addEventListener("pointerup", (e) => {
+            if (!draggingCard) return;
+            draggingCard = false;
+            card.classList.remove("dragging");
+            const dy = e.clientY - startY;
+            if (dy < -72 && tabs.length > 1) {
+              card.style.transform = "translate3d(0, -320px, 0)";
+              card.style.opacity = "0";
+              setTimeout(() => closeTabAt(idx), 160);
+            } else if (!movedCard) {
+              activeIndex = idx;
+              openMode("browse");
+              setStatus(`Switched to ${tab.host}.`);
+            } else {
+              card.style.transform = "";
+              card.style.opacity = "1";
+            }
+          });
+
+          const closeBtn = card.querySelector("[data-close-card]");
+          if (closeBtn) {
+            closeBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              closeTabAt(idx);
+            });
+          }
+
+          switcherCards.appendChild(card);
+        });
+      }
+
+      function showToast(message, showUndo) {
+        clearTimeout(toastTimer);
+        undoToastText.textContent = message;
+        undoBtn.style.display = showUndo ? "inline-flex" : "none";
+        undoToast.style.opacity = "1";
+        undoToast.style.transform = "translate3d(0, 0, 0)";
+        toastTimer = setTimeout(() => {
+          undoToast.style.opacity = "0";
+          undoToast.style.transform = "translate3d(0, 8px, 0)";
+        }, 4200);
+      }
+
+      function closeTabAt(idx) {
+        if (tabs.length <= 1) return;
+        const [removed] = tabs.splice(idx, 1);
+        closedTabBackup = { tab: removed, index: idx };
+        activeIndex = Math.min(activeIndex, tabs.length - 1);
+        renderSwitcherCards();
+        renderTabs();
+        showToast("Closed tab", true);
+        setStatus("Closed tab. Tap Undo to bring it back.");
+      }
+
+      undoBtn.addEventListener("click", () => {
+        if (!closedTabBackup) return;
+        tabs.splice(closedTabBackup.index, 0, closedTabBackup.tab);
+        activeIndex = closedTabBackup.index;
+        closedTabBackup = null;
+        clearTimeout(toastTimer);
+        undoToast.style.opacity = "0";
+        undoToast.style.transform = "translate3d(0, 8px, 0)";
+        renderSwitcherCards();
+        renderTabs();
+        setStatus("Restored closed tab.");
+      });
+
+      function renderSuggestions(query = "") {
+        const q = query.trim().toLowerCase();
+        const items = SUGGESTIONS.filter(item =>
+          !q || item.title.toLowerCase().includes(q) || item.sub.toLowerCase().includes(q)
+        );
+        searchSuggestions.innerHTML = "";
+        (items.length ? items : [{ title: query.trim(), sub: "Search with Brave", tabId: 1 }]).forEach(item => {
+          const li = document.createElement("li");
+          li.innerHTML = `
+            <button type="button" class="flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-left text-white/90 hover:bg-white/10">
+              <span>
+                <span class="block font-medium">${item.title}</span>
+                <span class="block text-[11px] text-white/50">${item.sub}</span>
+              </span>
+              <span class="text-[11px] text-white/40">Open</span>
+            </button>
+          `;
+          li.querySelector("button").addEventListener("click", () => {
+            if (typeof item.tabId === "number") {
+              const found = tabs.findIndex(t => t.id === item.tabId);
+              if (found !== -1) activeIndex = found;
+              openMode("browse");
+              setStatus(`Opened ${currentTab().host}.`);
+            } else {
+              openMode("browse");
+              showToast("Searched with Brave", false);
+            }
+          });
+          searchSuggestions.appendChild(li);
+        });
+      }
+
+      function openMode(nextMode, focusInput = true) {
+        hideSheets();
+        mode = nextMode;
+        if (nextMode !== "browse") dockHidden = false;
+
+        if (nextMode === "switcher") {
+          renderSwitcherCards();
+          browsingStage.style.transform = "scale(0.84) translate3d(0, -18px, 0)";
+          browsingStage.style.borderRadius = "28px";
+          browsingStage.style.opacity = "0";
+          switcherOverlay.style.opacity = "1";
+          switcherOverlay.style.pointerEvents = "auto";
+          searchOverlay.style.opacity = "0";
+          searchOverlay.style.pointerEvents = "none";
+          if (!autoplaying) setStatus("Tap a tab, or flick a card up to close it.");
+        } else if (nextMode === "search") {
+          renderSuggestions("");
+          searchInput.value = "";
+          browsingStage.style.transform = "scale(0.96)";
+          browsingStage.style.opacity = "0.35";
+          switcherOverlay.style.opacity = "0";
+          switcherOverlay.style.pointerEvents = "none";
+          searchOverlay.style.opacity = "1";
+          searchOverlay.style.pointerEvents = "auto";
+          if (focusInput && !autoplaying) {
+            setTimeout(() => searchInput.focus({ preventScroll: true }), 80);
+          }
+          if (!autoplaying) setStatus("Type or tap keys below to search.");
+        } else {
+          browsingStage.style.transform = "scale(1) translate3d(0, 0, 0)";
+          browsingStage.style.borderRadius = "0px";
+          browsingStage.style.opacity = "1";
+          switcherOverlay.style.opacity = "0";
+          switcherOverlay.style.pointerEvents = "none";
+          searchOverlay.style.opacity = "0";
+          searchOverlay.style.pointerEvents = "none";
+        }
+        renderTabs();
+      }
+
+      // Direct click-and-drag scrolling on simulated web pages (mouse + touch)
+      pageNodes.forEach(page => {
+        let lastTop = 0;
+        let dragScroll = null;
+
+        page.addEventListener("pointerdown", (e) => {
+          if (mode !== "browse") return;
+          dragScroll = { id: e.pointerId, startY: e.clientY, startScroll: page.scrollTop };
+        });
+
+        page.addEventListener("pointermove", (e) => {
+          if (!dragScroll || dragScroll.id !== e.pointerId) return;
+          const dy = e.clientY - dragScroll.startY;
+          if (Math.abs(dy) > 4) {
+            page.scrollTop = dragScroll.startScroll - dy;
+          }
+        });
+
+        const endPageDrag = () => { dragScroll = null; };
+        page.addEventListener("pointerup", endPageDrag);
+        page.addEventListener("pointercancel", endPageDrag);
+
+        page.addEventListener("scroll", () => {
+          if (mode !== "browse" || dockHidden) return;
+          const top = page.scrollTop;
+          if (top > lastTop + 8 && top > 24) {
+            chromeStack.style.transform = "translate3d(0, 118px, 0)";
+            chromeStack.style.opacity = "0";
+          } else if (top < lastTop - 6 || top <= 12) {
+            chromeStack.style.transform = "translate3d(0, 0, 0)";
+            chromeStack.style.opacity = "1";
+          }
+          lastTop = top;
+        }, { passive: true });
+      });
+
+      // Dock 1:1 pointer gestures (horizontal tab glide, vertical up switcher / full-height close, vertical down hide)
+      let dockGesture = null;
+
+      boneDock.addEventListener("pointerdown", (e) => {
+        if (mode === "search") return;
+        dockGesture = {
+          id: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          axis: null,
+          dx: 0,
+          dy: 0,
+          targetButton: e.target.closest("[data-dock-action]")
+        };
+      });
+
+      boneDock.addEventListener("pointermove", (e) => {
+        if (!dockGesture || dockGesture.id !== e.pointerId) return;
+        const dx = e.clientX - dockGesture.startX;
+        const dy = e.clientY - dockGesture.startY;
+        dockGesture.dx = dx;
+        dockGesture.dy = dy;
+
+        if (!dockGesture.axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+          dockGesture.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+          boneDock.setPointerCapture(e.pointerId);
+          tabTrack.classList.add("dragging");
+          chromeStack.classList.add("dragging");
+          browsingStage.classList.add("dragging");
+        }
+
+        if (dockGesture.axis === "x" && mode === "browse") {
+          const tab = currentTab();
+          const basePx = -tab.id * phoneScreen.clientWidth;
+          const clampedDx = Math.max(-phoneScreen.clientWidth * 0.85, Math.min(phoneScreen.clientWidth * 0.85, dx));
+          tabTrack.style.transform = `translate3d(${basePx + clampedDx}px, 0, 0)`;
+        } else if (dockGesture.axis === "y" && mode === "browse") {
+          if (dy < 0) {
+            const p = Math.min(1, Math.abs(dy) / 115);
+            const extraLift = dy < -210 ? (dy + 210) * 0.65 : 0;
+            browsingStage.style.transform = `scale(${1 - p * 0.14}) translate3d(0, ${-p * 18 + extraLift}px, 0)`;
+            browsingStage.style.borderRadius = `${p * 26}px`;
+            browsingStage.style.opacity = dy < -260 ? "0.65" : "1";
+          } else {
+            const p = Math.min(1, dy / 90);
+            chromeStack.style.transform = `translate3d(0, ${p * 95}px, 0)`;
+            chromeStack.style.opacity = String(1 - p * 0.7);
+          }
+        }
+      });
+
+      function finishDockGesture() {
+        if (!dockGesture) return;
+        const g = dockGesture;
+        dockGesture = null;
+
+        tabTrack.classList.remove("dragging");
+        chromeStack.classList.remove("dragging");
+        browsingStage.classList.remove("dragging");
+
+        if (g.axis === "x" && mode === "browse") {
+          if (g.dx < -38 && activeIndex < tabs.length - 1) {
+            activeIndex += 1;
+            setStatus(`Switched to ${currentTab().host}.`);
+          } else if (g.dx > 38 && activeIndex > 0) {
+            activeIndex -= 1;
+            setStatus(`Switched to ${currentTab().host}.`);
+          }
+          renderTabs();
+          return;
+        }
+
+        if (g.axis === "y" && mode === "browse") {
+          if (g.dy < -250 && tabs.length > 1) {
+            closeTabAt(activeIndex);
+            openMode("browse");
+            setStatus("Closed tab in one swipe. Tap Undo to restore it.");
+            return;
+          }
+          if (g.dy < -40) {
+            openMode("switcher");
+            return;
+          }
+          if (g.dy > 38) {
+            dockHidden = true;
+            renderTabs();
+            setStatus("Bar hidden. Tap Show bar to bring it back.");
+            return;
+          }
+          openMode("browse");
+          return;
+        }
+
+        const btn = g.targetButton;
+        if (!btn) return;
+        const action = btn.dataset.dockAction;
+        if (action === "switcher") {
+          openMode(mode === "switcher" ? "browse" : "switcher");
+        } else if (action === "search") {
+          openMode("search");
+        } else if (action === "reload") {
+          reloadIcon.style.transition = "transform 420ms ease";
+          reloadIcon.style.transform = "rotate(360deg)";
+          setTimeout(() => {
+            reloadIcon.style.transition = "none";
+            reloadIcon.style.transform = "rotate(0deg)";
+          }, 430);
+          setStatus(`Reloaded ${currentTab().host}.`);
+        } else if (action === "scan") {
+          hideSheets();
+          qrSheet.style.opacity = "1";
+          qrSheet.style.pointerEvents = "auto";
+          setStatus("Scanned a QR link.");
+        } else if (action === "menu") {
+          const opening = menuSheet.style.opacity !== "1";
+          hideSheets();
+          if (opening) {
+            menuSheet.style.opacity = "1";
+            menuSheet.style.pointerEvents = "auto";
+            setStatus("Menu open.");
+          }
+        }
+      }
+
+      boneDock.addEventListener("pointerup", finishDockGesture);
+      boneDock.addEventListener("pointercancel", finishDockGesture);
+
+      // Domain pill: tap opens search, drag down hides dock
+      let pillDrag = null;
+      domainPill.addEventListener("pointerdown", (e) => {
+        if (mode !== "browse") return;
+        pillDrag = { id: e.pointerId, startY: e.clientY, dy: 0 };
+        domainPill.setPointerCapture(e.pointerId);
+      });
+      domainPill.addEventListener("pointermove", (e) => {
+        if (!pillDrag || pillDrag.id !== e.pointerId) return;
+        pillDrag.dy = e.clientY - pillDrag.startY;
+        if (pillDrag.dy > 8) {
+          chromeStack.classList.add("dragging");
+          const p = Math.min(1, pillDrag.dy / 85);
+          chromeStack.style.transform = `translate3d(0, ${p * 95}px, 0)`;
+          chromeStack.style.opacity = String(1 - p * 0.7);
+        }
+      });
+      domainPill.addEventListener("pointerup", () => {
+        if (!pillDrag) return;
+        const dy = pillDrag.dy;
+        pillDrag = null;
+        chromeStack.classList.remove("dragging");
+        if (dy > 34) {
+          dockHidden = true;
+          renderTabs();
+          setStatus("Bar hidden. Tap Show bar to bring it back.");
+        } else if (Math.abs(dy) < 10) {
+          openMode("search");
+        } else {
+          renderTabs();
+        }
+      });
+
+      // QR sheet & Menu sheet actions
+      qrClose.addEventListener("click", hideSheets);
+      qrSheet.addEventListener("click", (e) => { if (e.target === qrSheet) hideSheets(); });
+      qrOpen.addEventListener("click", () => {
+        hideSheets();
+        activeIndex = 0;
+        openMode("browse");
+        showToast("Opened bone.sharath.page", false);
+      });
+      qrCopy.addEventListener("click", () => {
+        hideSheets();
+        showToast("Copied link", false);
+      });
+
+      menuSheet.addEventListener("click", (e) => { if (e.target === menuSheet) hideSheets(); });
+      menuNewTab.addEventListener("click", () => openMode("search"));
+      menuDarken.addEventListener("click", () => {
+        darkenPages = !darkenPages;
+        hideSheets();
+        renderTabs();
+        setStatus(darkenPages ? "Dark pages on." : "Dark pages off.");
+      });
+
+      // Manual reveal button
+      manualRevealBtn.addEventListener("click", () => {
+        dockHidden = false;
+        renderTabs();
+        setStatus("On Android, swipe up with two fingers to show the bar.");
+      });
+
+      // Search & simulated keyboard interactions
+      searchInput.addEventListener("input", () => renderSuggestions(searchInput.value));
+      searchClose.addEventListener("click", () => {
+        openMode("browse");
+        setStatus("Closed search.");
+      });
+      searchForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        openMode("browse");
+        showToast("Searched with Brave", false);
+        setStatus("Search submitted with Brave Search.");
+      });
+      simKeyboard.addEventListener("click", (e) => {
+        const keyBtn = e.target.closest("[data-key]");
+        if (!keyBtn) return;
+        const k = keyBtn.dataset.key;
+        if (k === "backspace") {
+          searchInput.value = searchInput.value.slice(0, -1);
+        } else if (k === "go") {
+          openMode("browse");
+          showToast("Searched with Brave", false);
+          return;
+        } else {
+          searchInput.value += k;
+        }
+        renderSuggestions(searchInput.value);
+      });
+
+      // Quick gesture buttons beneath the phone
+      document.querySelectorAll("[data-demo]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          stopAutoplay(true);
+          const action = btn.dataset.demo;
+          if (action === "next-tab") {
+            dockHidden = false;
+            if (mode !== "browse") openMode("browse");
+            activeIndex = (activeIndex + 1) % tabs.length;
+            renderTabs();
+            setStatus(`Switched to ${currentTab().host}.`);
+          } else if (action === "switcher") {
+            openMode(mode === "switcher" ? "browse" : "switcher");
+          } else if (action === "search") {
+            openMode(mode === "search" ? "browse" : "search");
+          } else if (action === "hide") {
+            if (mode !== "browse") openMode("browse");
+            dockHidden = !dockHidden;
+            renderTabs();
+            setStatus(dockHidden ? "Bar hidden." : "Bar shown.");
+          }
+        });
+      });
+
+      // Gentle, interruptible autoplay choreography
+      function wait(ms, runId) {
+        return new Promise(resolve => {
+          setTimeout(() => resolve(autoplaying && autoplayRunId === runId), ms);
+        });
+      }
+
+      function moveDot(x, y, pressed = false) {
+        autoplayDot.style.opacity = "1";
+        autoplayDot.classList.toggle("is-pressed", pressed);
+        autoplayDot.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${pressed ? 0.84 : 1})`;
+      }
+
+      async function runAutoplay() {
+        if (prefersReducedMotion) {
+          setStatus("Drag the bar sideways, up, or down.");
+          return;
+        }
+        autoplayRunId += 1;
+        const runId = autoplayRunId;
+        autoplaying = true;
+        replayDemoBtn.classList.add("hidden");
+
+        // Reset clean state for choreography
+        tabs = INITIAL_TABS.map(t => ({ ...t }));
+        activeIndex = 0;
+        dockHidden = false;
+        darkenPages = false;
+        pageNodes.forEach(p => { p.scrollTop = 0; });
+        openMode("browse", false);
+        setStatus("Try it yourself — drag the bar, swipe cards, or scroll.");
+
+        while (autoplaying && autoplayRunId === runId) {
+          if (!(await wait(1200, runId))) break;
+
+          // 1. Scroll down to tuck dock, then back up to reveal
+          moveDot(164, 410, false);
+          if (!(await wait(450, runId))) break;
+          moveDot(164, 240, true);
+          pageNodes[0].scrollTo({ top: 145, behavior: "smooth" });
+          if (!(await wait(1150, runId))) break;
+          moveDot(164, 405, true);
+          pageNodes[0].scrollTo({ top: 0, behavior: "smooth" });
+          if (!(await wait(950, runId))) break;
+
+          // 2. Horizontal dock swipe to Tab 2 (Morning Links)
+          moveDot(238, 560, true);
+          if (!(await wait(320, runId))) break;
+          moveDot(92, 560, true);
+          activeIndex = 1;
+          renderTabs();
+          if (!(await wait(1350, runId))) break;
+
+          // 3. Horizontal dock swipe to Tab 3 (Dark glass Radio Archive)
+          moveDot(238, 560, true);
+          if (!(await wait(320, runId))) break;
+          moveDot(92, 560, true);
+          activeIndex = 2;
+          renderTabs();
+          if (!(await wait(1500, runId))) break;
+
+          // 4. Swipe up from dock -> dark card switcher
+          moveDot(164, 560, true);
+          if (!(await wait(280, runId))) break;
+          moveDot(164, 340, true);
+          openMode("switcher", false);
+          if (!(await wait(1650, runId))) break;
+
+          // Tap back into Tab 1
+          moveDot(112, 310, true);
+          if (!(await wait(300, runId))) break;
+          activeIndex = 0;
+          openMode("browse", false);
+          if (!(await wait(1100, runId))) break;
+
+          // 5. Tap + to open search & type "nts"
+          moveDot(164, 560, true);
+          if (!(await wait(320, runId))) break;
+          openMode("search", false);
+          autoplayDot.style.opacity = "0";
+          for (const ch of ["n", "t", "s"]) {
+            if (!(await wait(240, runId))) break;
+            searchInput.value += ch;
+            renderSuggestions(searchInput.value);
+          }
+          if (!(await wait(1100, runId))) break;
+          openMode("browse", false);
+          if (!(await wait(1200, runId))) break;
+        }
+      }
+
+      replayDemoBtn.addEventListener("click", () => {
+        runAutoplay();
+      });
+
+      renderTabs();
+      runAutoplay();
+    })();
+  </script>
 </body>
 </html>
