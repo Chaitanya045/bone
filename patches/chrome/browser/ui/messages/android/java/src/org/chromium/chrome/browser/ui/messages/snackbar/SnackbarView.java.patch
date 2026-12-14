@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
-index 713a12178a6a188491485ad63b6ba9155286ab81..dcb9fe914eac417f4bb7ca5f3cd07ab28e35ca24 100644
+index 713a12178a6a188491485ad63b6ba9155286ab81..f4e7d580dd6e34ed93f81bc60305af82c7437db5 100644
 --- a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
 +++ b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
 @@ -31,6 +31,7 @@ import androidx.core.view.ViewCompat;
@@ -10,7 +10,15 @@ index 713a12178a6a188491485ad63b6ba9155286ab81..dcb9fe914eac417f4bb7ca5f3cd07ab2
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarSwipeHandler.Delegate;
-@@ -281,6 +282,13 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+@@ -205,6 +206,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+ 
+     public void show() {
+         addToParent();
++        adjustViewPosition(); // Bone
+         mIsFullscreenSupplier.addSyncObserver(mIsFullscreenObserver);
+         KeyboardVisibilityDelegate.getInstance()
+                 .addKeyboardVisibilityListener(mKeyboardVisibilityListener);
+@@ -281,6 +283,13 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
       */
      void adjustViewPosition() {
          FrameLayout.LayoutParams lp = getLayoutParams();
@@ -24,11 +32,19 @@ index 713a12178a6a188491485ad63b6ba9155286ab81..dcb9fe914eac417f4bb7ca5f3cd07ab2
          int targetWidth = Math.min(mMaxWidth, mParent.getWidth() - 2 * mSnackbarMargin);
          boolean isFullscreen = mIsFullscreenSupplier.get();
          int keyboardHeight =
-@@ -490,6 +498,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+@@ -490,6 +499,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
          } else {
              mProfileImageView.setVisibility(View.GONE);
          }
 +        BoneToast.style(mContainerView, mSnackbarView, mMessageView, mActionButtonView); // Bone
          return isNewSnackbar;
      }
+ 
+@@ -528,6 +538,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+ 
+     private void updateBottomMargin(int additionalBottomMarginPx) {
+         FrameLayout.LayoutParams lp = getLayoutParams();
++        if (BoneToast.position(mParent, mContainerView, lp)) return; // Bone
+         int newBottomMargin = mDefaultBottomMargin + additionalBottomMarginPx;
+         if (lp.bottomMargin == newBottomMargin) return;
  

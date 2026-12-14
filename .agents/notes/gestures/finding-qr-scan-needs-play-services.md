@@ -8,11 +8,15 @@ Android is `com.google.android.gms.vision.barcode.BarcodeDetector`, used by `ser
 in the APK (play-services-vision). No ZXing or other decoder in `third_party`; bundling one was ruled out by the task.
 
 `BoneQrScanner.java` (//bone/android:chrome_java): full-screen dialog, Camera2 back camera preview (TextureView,
-centre-crop), Y plane of a ≤1280×720 YUV ImageReader fed to the GMS detector, QR only. Camera permission through
-WindowAndroid. Result (changed 2026-12-10, review idea): http(s) → a snackbar showing host and path with an "Open" action for 10 s,
-so a code never opens a page without a tap and the user sees where it goes; Open loads it in a new tab (or the
-empty-state tab). Anything else → "+" search with the text typed in. Lifecycle (review item 12): the scanner closes
+centre-crop, edge-to-edge cutout), Y plane of a ≤1280×720 YUV ImageReader fed to the GMS detector, QR only, plus a
+flashlight toggle when `FLASH_INFO_AVAILABLE` is true and haptic confirm on decode. Camera permission through
+WindowAndroid. Result (changed 2026-12-14, see `qr-result-sheet-and-toast.md`): handed to `BoneQrSheet` — a
+frosted-glass floating bottom sheet with drag-to-dismiss that handles web URLs (including already-on-this-page,
+open-in-another-tab, same-site, empty-state, and plain-HTTP warning), Wi-Fi (`WIFI:`), contacts (vCard/MeCard),
+actionable external URIs (`mailto:`, `tel:`, `sms:`, `geo:`, installed browsable apps), and plain text (Search/Copy,
+never auto-sending credentials or text to search autocomplete). Lifecycle (review item 12): the scanner closes
 when the activity pauses or its preview surface goes away, the preview Surface is made and released on the UI thread,
-a decode that lands after close is dropped, and the preview transform follows display rotation. Camera, rotation and
-the snackbar from a real scan are not exercisable on the emulator (no camera scene); compiled only. Without Play services (detector not operational) it shows "QR scanning needs Google Play services".
+a decode that lands after close is dropped, and the preview transform follows display rotation. Camera and rotation
+are not exercisable on the emulator (no camera scene); compiled only. Without Play services (detector not operational)
+it shows "QR scanning needs Google Play services" and recovers if the module finishes loading.
 Degoogled devices therefore get no scanning; a bundled decoder (ZXing, Apache-2.0) is the owner's call.

@@ -10,13 +10,16 @@ import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.chromium.build.annotations.NullMarked;
@@ -46,10 +49,11 @@ public final class BoneToast {
         Context context = container.getContext();
         if (!BoneBar.isInstalledIn(context)) return;
         float dp = context.getResources().getDisplayMetrics().density;
+        boolean hasAction = action.getVisibility() == View.VISIBLE;
 
         GradientDrawable base = new GradientDrawable();
         base.setShape(GradientDrawable.RECTANGLE);
-        base.setCornerRadius(999f * dp);
+        base.setCornerRadius(22f * dp);
         base.setColor(GLASS_BG);
         base.setStroke(Math.max(1, Math.round(1f * dp)), GLASS_RIM);
 
@@ -58,7 +62,7 @@ public final class BoneToast {
                         GradientDrawable.Orientation.TOP_BOTTOM,
                         new int[] {GLASS_SHEEN_TOP, Color.TRANSPARENT});
         sheen.setShape(GradientDrawable.RECTANGLE);
-        sheen.setCornerRadius(999f * dp);
+        sheen.setCornerRadius(22f * dp);
 
         LayerDrawable bg = new LayerDrawable(new GradientDrawable[] {base, sheen});
         card.setBackground(bg);
@@ -70,21 +74,36 @@ public final class BoneToast {
                     @Override
                     public void getOutline(View view, Outline outline) {
                         int h = view.getHeight();
-                        outline.setRoundRect(0, 0, view.getWidth(), h, h / 2f);
+                        outline.setRoundRect(
+                                0, 0, view.getWidth(), h, Math.min(h / 2f, 22f * dp));
                     }
                 });
 
         int padStart = Math.round(18f * dp);
-        int padEnd = action.getVisibility() == View.VISIBLE ? Math.round(8f * dp) : padStart;
+        int padEnd = hasAction ? Math.round(8f * dp) : padStart;
         int padV = Math.round(8f * dp);
         card.setPaddingRelative(padStart, padV, padEnd, padV);
 
         message.setTextColor(TEXT_COLOR);
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         message.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        message.setPaddingRelative(0, 0, Math.round(8f * dp), 0);
+        message.setMaxLines(2);
+        message.setEllipsize(TextUtils.TruncateAt.END);
+        message.setPaddingRelative(0, 0, hasAction ? Math.round(10f * dp) : 0, 0);
+        // floating_snackbar.xml gives snackbar_message width=0dp, weight=1, and large margins;
+        // inside a wrap_content LinearLayout a 0dp weighted child collapses to zero width.
+        if (message.getLayoutParams() instanceof LinearLayout.LayoutParams msgLp) {
+            msgLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            msgLp.weight = 0f;
+            msgLp.gravity = Gravity.CENTER_VERTICAL;
+            msgLp.topMargin = 0;
+            msgLp.bottomMargin = 0;
+            msgLp.setMarginStart(0);
+            msgLp.setMarginEnd(0);
+            message.setLayoutParams(msgLp);
+        }
 
-        if (action.getVisibility() == View.VISIBLE) {
+        if (hasAction) {
             GradientDrawable pill = new GradientDrawable();
             pill.setShape(GradientDrawable.RECTANGLE);
             pill.setCornerRadius(999f * dp);
@@ -101,12 +120,25 @@ public final class BoneToast {
             action.setMinimumWidth(0);
             action.setMinHeight(Math.round(32f * dp));
             action.setMinimumHeight(Math.round(32f * dp));
+            if (action.getLayoutParams() instanceof LinearLayout.LayoutParams actLp) {
+                actLp.gravity = Gravity.CENTER_VERTICAL;
+                actLp.topMargin = 0;
+                actLp.bottomMargin = 0;
+                actLp.setMarginStart(0);
+                actLp.setMarginEnd(0);
+                action.setLayoutParams(actLp);
+            }
         }
 
-        // Remove any heavy container shadow/padding so the inner glass pill floats cleanly.
-        container.setBackground(null);
-        container.setPadding(0, 0, 0, 0);
-        container.setElevation(0f);
+        // In Chromium 160 floating_snackbar.xml, container == card; only strip an outer wrapper.
+        if (container != card) {
+            container.setBackground(null);
+            container.setPadding(0, 0, 0, 0);
+            container.setElevation(0f);
+        }
+
+        int screenW = context.getResources().getDisplayMetrics().widthPixels;
+        applyMaxMessageWidth(card, screenW, dp);
     }
 
     /**
@@ -150,6 +182,12 @@ public final class BoneToast {
         int targetGravity = Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM;
         int targetWidth = FrameLayout.LayoutParams.WRAP_CONTENT;
 
+        int availW =
+                parent.getWidth() > 0
+                        ? parent.getWidth()
+                        : context.getResources().getDisplayMetrics().widthPixels;
+        applyMaxMessageWidth(container, availW, dp);
+
         boolean changed =
                 lp.width != targetWidth
                         || lp.gravity != targetGravity
@@ -165,5 +203,32 @@ public final class BoneToast {
             container.setLayoutParams(lp);
         }
         return true;
+    }
+
+    /** Caps the message TextView width so long messages never push the action button off-screen. */
+    private static void applyMaxMessageWidth(ViewGroup container, int availW, float dp) {
+        if (availW <= 0) return;
+        int sideMargin = Math.round(20f * dp);
+        int maxPillW = Math.min(Math.round(420f * dp), Math.max(0, availW - 2 * sideMargin));
+        int chromeW = container.getPaddingStart() + container.getPaddingEnd();
+        TextView message = null;
+        for (int i = 0; i < container.getChildCount(); i++) {
+            View child = container.getChildAt(i);
+            if (child.getVisibility() == View.GONE) continue;
+            if (child instanceof TextView tv && !(child instanceof Button)) {
+                message = tv;
+                continue;
+            }
+            child.measure(
+                    View.MeasureSpec.makeMeasureSpec(maxPillW, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            chromeW += child.getMeasuredWidth();
+            if (child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mlp) {
+                chromeW += mlp.getMarginStart() + mlp.getMarginEnd();
+            }
+        }
+        if (message != null) {
+            message.setMaxWidth(Math.max(Math.round(96f * dp), maxPillW - chromeW));
+        }
     }
 }

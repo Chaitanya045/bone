@@ -11,11 +11,16 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
+import android.graphics.ColorFilter;
 import android.graphics.ImageFormat;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
@@ -30,15 +35,19 @@ import android.os.HandlerThread;
 import android.util.Size;
 import android.util.SparseArray;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.Display;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -60,8 +69,7 @@ import java.util.function.Consumer;
 
 /**
  * The bar's QR button: a full-screen camera view that reads the first QR code it sees and hands
- * its text back (BoneBrowser offers a link by its site, to open with a tap, and puts other text
- * in the search box).
+ * its text back to {@link BoneBrowser} ({@link BoneQrSheet}).
  * Tap anywhere to close, as in the prototype. It closes too when the activity pauses: the camera
  * is not held in the background, and there is no dead preview to come back to.
  *
@@ -83,6 +91,9 @@ public final class BoneQrScanner {
     private final Dialog mDialog;
     private final TextureView mPreview;
     private final TextView mMessage;
+    private final ImageButton mTorchButton;
+    private final TorchIcon mTorchIcon;
+    private final GradientDrawable mTorchBg;
     private final BarcodeDetector mDetector;
     private final HandlerThread mThread = new HandlerThread("BoneQrScanner");
     private final Handler mHandler;
@@ -90,10 +101,14 @@ public final class BoneQrScanner {
 
     private volatile @Nullable CameraDevice mCamera;
     private @Nullable CameraCaptureSession mSession;
+    private CaptureRequest.@Nullable Builder mPreviewRequest;
     private @Nullable ImageReader mReader;
     private @Nullable Size mPreviewSize;
     private int mSensorOrientation;
     private volatile boolean mDone;
+    private volatile boolean mDetectorNotReadyShown;
+    private boolean mHasFlash;
+    private boolean mTorchOn;
     /** UI thread: the dialog was closed; a code decoded just before is not delivered. */
     private boolean mClosed;
     /** The preview's Surface, made and released on the UI thread with its SurfaceTexture. */
@@ -138,6 +153,39 @@ public final class BoneQrScanner {
                 new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
         labelParams.topMargin = Math.round(2 * (216 / 2f - 40 + 36) * dp);
         root.addView(labels, labelParams);
+
+        mTorchIcon = new TorchIcon(dp);
+        mTorchBg = new GradientDrawable();
+        mTorchBg.setShape(GradientDrawable.OVAL);
+        mTorchBg.setColor(0x9916161B);
+        mTorchBg.setStroke(Math.max(1, Math.round(dp)), 0x38FFFFFF);
+        mTorchButton = new ImageButton(activity);
+        mTorchButton.setImageDrawable(mTorchIcon);
+        mTorchButton.setScaleType(ImageView.ScaleType.CENTER);
+        mTorchButton.setBackground(mTorchBg);
+        mTorchButton.setContentDescription("Toggle flashlight");
+        mTorchButton.setTooltipText("Toggle flashlight");
+        mTorchButton.setVisibility(View.GONE);
+        mTorchButton.setOnClickListener(v -> toggleTorch());
+        int torchSize = Math.round(52 * dp);
+        FrameLayout.LayoutParams torchLp =
+                new FrameLayout.LayoutParams(
+                        torchSize, torchSize, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        torchLp.bottomMargin = Math.round(40 * dp);
+        root.addView(mTorchButton, torchLp);
+        root.setOnApplyWindowInsetsListener(
+                (v, insets) -> {
+                    int navBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+                    FrameLayout.LayoutParams lp =
+                            (FrameLayout.LayoutParams) mTorchButton.getLayoutParams();
+                    int margin = navBottom + Math.round(32 * dp);
+                    if (lp.bottomMargin != margin) {
+                        lp.bottomMargin = margin;
+                        mTorchButton.setLayoutParams(lp);
+                    }
+                    return insets;
+                });
+
         root.setOnClickListener(v -> close());
 
         mDialog = new Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
@@ -147,6 +195,12 @@ public final class BoneQrScanner {
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            window.setDecorFitsSystemWindows(false);
+            window.setNavigationBarContrastEnforced(false);
+            WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            window.setAttributes(attrs);
         }
     }
 
@@ -208,6 +262,7 @@ public final class BoneQrScanner {
         if (!mDetector.isOperational()) {
             // Play services is missing, or still downloading its barcode module.
             Log.w(TAG, "Barcode detector not operational");
+            mDetectorNotReadyShown = true;
             mMessage.setText("QR scanning needs Google Play services");
         }
         // Set either way: the size changes on rotation, and the texture can go before close().
@@ -249,6 +304,9 @@ public final class BoneQrScanner {
             CameraCharacteristics info = manager.getCameraCharacteristics(id);
             Integer orientation = info.get(CameraCharacteristics.SENSOR_ORIENTATION);
             mSensorOrientation = orientation == null ? 90 : orientation;
+            Boolean flash = info.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+            mHasFlash = Boolean.TRUE.equals(flash);
+            mTorchButton.setVisibility(mHasFlash ? View.VISIBLE : View.GONE);
             StreamConfigurationMap map = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             mPreviewSize = pickSize(map);
             manager.openCamera(
@@ -350,6 +408,10 @@ public final class BoneQrScanner {
             request.set(
                     CaptureRequest.CONTROL_AF_MODE,
                     CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            request.set(
+                    CaptureRequest.FLASH_MODE,
+                    mTorchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+            mPreviewRequest = request;
             camera.createCaptureSession(
                     Arrays.asList(preview, reader.getSurface()),
                     new CameraCaptureSession.StateCallback() {
@@ -423,6 +485,13 @@ public final class BoneQrScanner {
         if (image == null) return;
         try {
             if (mDone || !mDetector.isOperational()) return;
+            if (mDetectorNotReadyShown) {
+                mDetectorNotReadyShown = false;
+                mUiHandler.post(
+                        () -> {
+                            if (!mClosed) mMessage.setText("Point at a QR code");
+                        });
+            }
             int w = image.getWidth();
             int h = image.getHeight();
             int size = w * h * 3 / 2;
@@ -453,6 +522,7 @@ public final class BoneQrScanner {
                         () -> {
                             // Closed meanwhile (tap, back, the activity paused): nothing opens.
                             if (mClosed) return;
+                            mPreview.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                             dismissSafely();
                             mOnResult.accept(text);
                         });
@@ -463,6 +533,33 @@ public final class BoneQrScanner {
         } finally {
             image.close();
         }
+    }
+
+    private void toggleTorch() {
+        if (!mHasFlash || mClosed) return;
+        mTorchOn = !mTorchOn;
+        mTorchBg.setColor(mTorchOn ? 0xFFF4F4F6 : 0x9916161B);
+        mTorchIcon.setActive(mTorchOn);
+        mTorchButton.setContentDescription(
+                mTorchOn ? "Turn off flashlight" : "Turn on flashlight");
+        mTorchButton.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        boolean on = mTorchOn;
+        mHandler.post(
+                () -> {
+                    CameraCaptureSession session = mSession;
+                    CaptureRequest.Builder req = mPreviewRequest;
+                    if (mDone || session == null || req == null) return;
+                    try {
+                        req.set(
+                                CaptureRequest.FLASH_MODE,
+                                on
+                                        ? CaptureRequest.FLASH_MODE_TORCH
+                                        : CaptureRequest.FLASH_MODE_OFF);
+                        session.setRepeatingRequest(req.build(), null, mHandler);
+                    } catch (CameraAccessException | IllegalStateException e) {
+                        Log.w(TAG, "Cannot toggle flashlight", e);
+                    }
+                });
     }
 
     private void dismissSafely() {
@@ -497,6 +594,7 @@ public final class BoneQrScanner {
                     if (camera != null) camera.close();
                     if (mReader != null) mReader.close();
                     mSession = null;
+                    mPreviewRequest = null;
                     mReader = null;
                     mDetector.release();
                     // After the camera stopped drawing into it.
@@ -529,6 +627,75 @@ public final class BoneQrScanner {
             mPaint.setStyle(Paint.Style.FILL);
             mPaint.setColor(0xFFE8612D);
             canvas.drawRect(mRect.left + 14 * mDp, cy - mDp, mRect.right - 14 * mDp, cy + mDp, mPaint);
+        }
+    }
+
+    /** Minimalist rounded-stroke flashlight bolt icon for the scanner's torch toggle. */
+    private static final class TorchIcon extends Drawable {
+        private final float mDp;
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path mPath = new Path();
+        private boolean mActive;
+
+        TorchIcon(float dp) {
+            mDp = dp;
+            mPaint.setStrokeWidth(1.8f * dp);
+            mPaint.setStrokeCap(Paint.Cap.ROUND);
+            mPaint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        void setActive(boolean active) {
+            mActive = active;
+            invalidateSelf();
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return Math.round(22 * mDp);
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return Math.round(22 * mDp);
+        }
+
+        @Override
+        public void draw(Canvas c) {
+            float cx = getBounds().exactCenterX();
+            float cy = getBounds().exactCenterY();
+            float d = mDp;
+            mPath.rewind();
+            mPath.moveTo(cx + 1.2f * d, cy - 8.2f * d);
+            mPath.lineTo(cx - 5.2f * d, cy + 0.8f * d);
+            mPath.lineTo(cx + 0.2f * d, cy + 0.8f * d);
+            mPath.lineTo(cx - 1.2f * d, cy + 8.2f * d);
+            mPath.lineTo(cx + 5.2f * d, cy - 0.8f * d);
+            mPath.lineTo(cx - 0.2f * d, cy - 0.8f * d);
+            mPath.close();
+            if (mActive) {
+                mPaint.setStyle(Paint.Style.FILL);
+                mPaint.setColor(0xFF141418);
+                c.drawPath(mPath, mPaint);
+            } else {
+                mPaint.setStyle(Paint.Style.STROKE);
+                mPaint.setColor(0xFFF4F4F6);
+                c.drawPath(mPath, mPaint);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            mPaint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter filter) {}
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
         }
     }
 }

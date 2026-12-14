@@ -26,6 +26,7 @@ import org.chromium.chrome.browser.share.ShareDelegate;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab.TabCreationState;
 import org.chromium.chrome.browser.tab.TabLaunchType;
+import org.chromium.chrome.browser.tab.TabSelectionType;
 import org.chromium.chrome.browser.tabmodel.TabClosureParams;
 import org.chromium.chrome.browser.tabmodel.TabModel;
 import org.chromium.chrome.browser.tabmodel.TabModelObserver;
@@ -92,6 +93,7 @@ public final class BoneBrowser {
 
     private @Nullable BoneChromeView mChromeView;
     private @Nullable BoneSearchController mSearch;
+    private @Nullable BoneQrSheet mQrSheet;
     private @Nullable ListMenuHost mPillMenu;
     private @Nullable ListMenuHost mTabsMenu;
     private @Nullable GestureListenerManager mScrollManager;
@@ -188,6 +190,10 @@ public final class BoneBrowser {
                             public void onDestroy() {
                                 mToolbar.removeCallbacks(mSettledCapture);
                                 detachScrollListener();
+                                if (mQrSheet != null) {
+                                    mQrSheet.dismiss();
+                                    mQrSheet = null;
+                                }
                                 if (mPillMenu != null) mPillMenu.dismiss();
                                 if (mTabsMenu != null) mTabsMenu.dismiss();
                                 BoneBar.setColorListener(mToolbar, null);
@@ -749,36 +755,104 @@ public final class BoneBrowser {
     // QR scanner result, address long-press menu, and tab-count long-press menu.
 
     private void openScanned(String text) {
+        if (mActivity.isActivityFinishingOrDestroyed()) return;
+        if (mQrSheet != null) {
+            mQrSheet.dismiss();
+            mQrSheet = null;
+        }
         String trimmed = text.trim();
-        GURL url = new GURL(trimmed);
-        boolean isLink = url.isValid() && UrlUtilities.isHttpOrHttps(url);
-        if (!isLink || currentTab() == null) {
-            openSearch(/* newTab= */ true, trimmed);
+        if (trimmed.isEmpty()) {
+            Snackbar empty =
+                    Snackbar.make(
+                                    "Empty QR code",
+                                    new SnackbarController() {},
+                                    Snackbar.TYPE_NOTIFICATION,
+                                    Snackbar.UMA_UNKNOWN)
+                            .setDuration(2_500);
+            mActivity.getSnackbarManager().showSnackbar(empty);
             return;
         }
-        String host = url.getHost();
-        if (host.startsWith("www.")) host = host.substring(4);
-        String path = url.getPath();
-        String shown = path.length() > 1 ? host + path : host;
-        Snackbar snackbar =
-                Snackbar.make(
-                                shown,
-                                new SnackbarController() {
-                                    @Override
-                                    public void onAction(@Nullable Object actionData) {
-                                        openScannedLink(trimmed);
-                                    }
-                                },
-                                Snackbar.TYPE_ACTION,
-                                Snackbar.UMA_UNKNOWN)
-                        .setAction("Open", null)
-                        .setDuration(10_000);
-        mActivity.getSnackbarManager().showSnackbar(snackbar);
+        Tab current = currentTab();
+        TabModel model =
+                mActivity.areTabModelsInitialized()
+                        ? mActivity.getTabModelSelector().getCurrentModel()
+                        : null;
+        boolean emptyState = current != null && isEmptyState(current);
+        mQrSheet =
+                BoneQrSheet.show(
+                        mActivity,
+                        trimmed,
+                        current,
+                        model,
+                        emptyState,
+                        new BoneQrSheet.Host() {
+                            @Override
+                            public void openInNewTab(String url) {
+                                openScannedLink(url);
+                            }
+
+                            @Override
+                            public void openInCurrentTab(String url) {
+                                openScannedInCurrentTab(url);
+                            }
+
+                            @Override
+                            public void switchToTab(Tab tab) {
+                                switchToScannedTab(tab);
+                            }
+
+                            @Override
+                            public void openSearch(String query) {
+                                mToolbar.post(() -> BoneBrowser.this.openSearch(true, query));
+                            }
+
+                            @Override
+                            public void copyUrl(GURL url) {
+                                Clipboard.getInstance().copyUrlToClipboard(url);
+                            }
+
+                            @Override
+                            public void copyText(String label, String value, boolean sensitive) {
+                                if (sensitive) {
+                                    Clipboard.getInstance().setPassword(value);
+                                } else {
+                                    Clipboard.getInstance()
+                                            .setText(label, value, /* notifyOnSuccess= */ false);
+                                }
+                            }
+
+                            @Override
+                            public void rescan() {
+                                mToolbar.post(
+                                        () ->
+                                                BoneQrScanner.show(
+                                                        mActivity,
+                                                        mActivity.getWindowAndroid(),
+                                                        BoneBrowser.this::openScanned));
+                            }
+                        });
+    }
+
+    private void leaveSwitcherIfShowing() {
+        if (mLayouts.getActiveLayoutType() == LayoutType.BONE_SWITCHER) {
+            mLayouts.showLayout(LayoutType.BROWSING, /* animate= */ true);
+        }
     }
 
     private void openScannedLink(String link) {
         Tab tab = currentTab();
-        if (tab == null) return;
+        if (tab == null) {
+            if (!mActivity.areTabModelsInitialized()) return;
+            leaveSwitcherIfShowing();
+            mActivity.getTabModelSelector()
+                    .openNewTab(
+                            new LoadUrlParams(link, PageTransition.LINK),
+                            TabLaunchType.FROM_CHROME_UI,
+                            null,
+                            mActivity.getTabModelSelector().isIncognitoSelected());
+            return;
+        }
+        leaveSwitcherIfShowing();
         LoadUrlParams params = new LoadUrlParams(link, PageTransition.LINK);
         if (isEmptyState(tab)) {
             tab.loadUrl(params);
@@ -787,6 +861,27 @@ public final class BoneBrowser {
             mActivity.getTabModelSelector()
                     .openNewTab(params, TabLaunchType.FROM_CHROME_UI, tab, tab.isIncognitoBranded());
         }
+    }
+
+    private void openScannedInCurrentTab(String link) {
+        Tab tab = currentTab();
+        if (tab == null) {
+            openScannedLink(link);
+            return;
+        }
+        leaveSwitcherIfShowing();
+        if (!isEmptyState(tab) && link.equals(tab.getUrl().getSpec())) {
+            tab.reload();
+        } else {
+            tab.loadUrl(new LoadUrlParams(link, PageTransition.LINK));
+        }
+    }
+
+    private void switchToScannedTab(Tab tab) {
+        if (!mActivity.areTabModelsInitialized() || tab.isClosing() || tab.isDestroyed()) return;
+        TabModelUtils.selectTabById(
+                mActivity.getTabModelSelector(), tab.getId(), TabSelectionType.FROM_USER);
+        leaveSwitcherIfShowing();
     }
 
     private static int pillSecurity(@Nullable Tab tab) {
@@ -810,7 +905,11 @@ public final class BoneBrowser {
                         .withIsTextEllipsizedAtEnd(true)
                         .withClickListener(
                                 v -> {
-                                    if (mPillMenu != null) mPillMenu.dismiss();
+                                    if (mQrSheet != null) {
+                                    mQrSheet.dismiss();
+                                    mQrSheet = null;
+                                }
+                                if (mPillMenu != null) mPillMenu.dismiss();
                                     mToolbar.post(() -> openSearch(/* newTab= */ false, null));
                                 })
                         .build());
