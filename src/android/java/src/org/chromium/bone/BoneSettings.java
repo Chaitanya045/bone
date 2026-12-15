@@ -15,11 +15,14 @@ import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceGroup;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.chromium.bone.ai.core.BoneAiPrefs;
+import org.chromium.bone.ai.ui.BoneAiSettingsFragment;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.R;
 import org.chromium.chrome.browser.preferences.Pref;
 import org.chromium.chrome.browser.settings.ChromeBaseSettingsFragment;
+import org.chromium.components.browser_ui.settings.ChromeBasePreference;
 import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
 import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
 import org.chromium.components.prefs.PrefService;
@@ -175,6 +178,9 @@ public final class BoneSettings {
     /** Bone's key for "Improve search suggestions", moved from Google services to Privacy. */
     private static final String SEARCH_SUGGESTIONS = "bone_search_suggestions";
 
+    /** Bone's key for Settings -> AI Agent on MainSettings (disabled by default). */
+    private static final String AI_AGENT = "bone_ai_agent";
+
     /** Whether Settings drops its help icons everywhere (SettingsMenuHelper). */
     public static boolean hidesHelp() {
         return true;
@@ -244,9 +250,37 @@ public final class BoneSettings {
                 if (preference != null && preference.isVisible()) preference.setVisible(false);
             }
         }
+        if (MAIN.equals(name) && fragment instanceof ChromeBaseSettingsFragment settings) {
+            addAiAgentRow(settings);
+        }
         if (PRIVACY.equals(name) && fragment instanceof ChromeBaseSettingsFragment settings) {
             addSearchSuggestions(settings);
         }
+    }
+
+    /** Adds Bone's opt-in AI Agent settings entry to MainSettings (disabled by default). */
+    private static void addAiAgentRow(ChromeBaseSettingsFragment page) {
+        Context context = page.getPreferenceManager().getContext();
+        Preference existing = page.findPreference(AI_AGENT);
+        String summary =
+                BoneAiPrefs.isEnabled(context)
+                        ? "On · " + BoneAiPrefs.getActiveModel(context)
+                        : "Off";
+        if (existing != null) {
+            existing.setSummary(summary);
+            return;
+        }
+        Preference anchor = page.findPreference("autofill_and_passwords");
+        PreferenceGroup group = anchor == null ? null : anchor.getParent();
+        if (group == null) group = page.getPreferenceScreen();
+        if (group == null) return;
+        ChromeBasePreference row = new ChromeBasePreference(context);
+        row.setKey(AI_AGENT);
+        row.setTitle("AI Agent");
+        row.setSummary(summary);
+        row.setFragment(BoneAiSettingsFragment.class.getName());
+        if (anchor != null) row.setOrder(anchor.getOrder() + 1);
+        group.addPreference(row);
     }
 
     /**

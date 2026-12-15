@@ -122,6 +122,7 @@ final class BoneChromeView extends FrameLayout {
     private String mLabel = "";
     private int mSecurity = SECURITY_OK;
     private boolean mSearchActive;
+    private boolean mAiActive;
     private float mSwitcherProgress;
     private float mScrollCollapse;
     private boolean mManuallyHidden;
@@ -388,6 +389,16 @@ final class BoneChromeView extends FrameLayout {
         mDock.setThemeColors(pillColor);
     }
 
+    void setAiEnabled(boolean enabled) {
+        mDock.setAiEnabled(enabled);
+    }
+
+    void setAiActive(boolean active) {
+        if (mAiActive == active) return;
+        mAiActive = active;
+        update();
+    }
+
     /** Updates the live loading progress bar integrated into the floating URL pill. */
     void setLoadProgress(boolean loading, float progress) {
         float clamped = Math.max(0f, Math.min(1f, progress));
@@ -627,6 +638,7 @@ final class BoneChromeView extends FrameLayout {
     }
 
     private boolean shouldShowDock() {
+        if (mAiActive) return false;
         if (mBrowserControls.getControlsPosition() != ControlsPosition.BOTTOM) return false;
         if (mFullscreen.getPersistentFullscreenMode()) return false;
         if (isWebKeyboardOpen()) return false;
@@ -634,6 +646,7 @@ final class BoneChromeView extends FrameLayout {
     }
 
     private boolean shouldShowPill() {
+        if (mAiActive) return false;
         if (mSearchActive) return false;
         if (mSwitcherProgress > 0.05f) return false;
         if (mBrowserControls.getControlsPosition() != ControlsPosition.BOTTOM) return false;

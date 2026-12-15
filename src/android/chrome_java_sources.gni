@@ -22,6 +22,21 @@ bone_chrome_java_sources = [
   "//bone/android/java/src/org/chromium/bone/BoneSwitcherLayout.java",
   "//bone/android/java/src/org/chromium/bone/BoneSwitcherSceneLayer.java",
   "//bone/android/java/src/org/chromium/bone/BoneThumbnails.java",
+  "//bone/android/java/src/org/chromium/bone/ai/core/AiAgentSession.java",
+  "//bone/android/java/src/org/chromium/bone/ai/core/AiMemoryStore.java",
+  "//bone/android/java/src/org/chromium/bone/ai/core/AiProviderClient.java",
+  "//bone/android/java/src/org/chromium/bone/ai/core/AiSandboxExecutor.java",
+  "//bone/android/java/src/org/chromium/bone/ai/core/BoneAiPrefs.java",
+  "//bone/android/java/src/org/chromium/bone/ai/core/SurfaceDriver.java",
+  "//bone/android/java/src/org/chromium/bone/ai/browser/BoneAiSandboxWebContents.java",
+  "//bone/android/java/src/org/chromium/bone/ai/browser/BoneBrowserDriver.java",
+  "//bone/android/java/src/org/chromium/bone/ai/ui/BoneAiComposerSheet.java",
+  "//bone/android/java/src/org/chromium/bone/ai/ui/BoneAiController.java",
+  "//bone/android/java/src/org/chromium/bone/ai/ui/BoneAiMemoryFragment.java",
+  "//bone/android/java/src/org/chromium/bone/ai/ui/BoneAiModalSheet.java",
+  "//bone/android/java/src/org/chromium/bone/ai/ui/BoneAiOverlayView.java",
+  "//bone/android/java/src/org/chromium/bone/ai/ui/BoneAiPipController.java",
+  "//bone/android/java/src/org/chromium/bone/ai/ui/BoneAiSettingsFragment.java",
 ]
 
 # Java above with native methods, added to //chrome/android:chrome_jni_headers

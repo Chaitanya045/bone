@@ -1,0 +1,1153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bone AI Agent — Interactive Prototype</title>
+<style>
+:root {
+  --bg: #0c0c0f;
+  --panel: #141418;
+  --line: rgba(255,255,255,.10);
+  --text: #f4f4f6;
+  --muted: #9b9ba6;
+  --glass: rgba(22,22,26,.86);
+  --glass-rim: rgba(255,255,255,.16);
+  --accent: #f4f4f6;
+  --good: #6ee7b7;
+  --warn: #fbbf24;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 24px 18px 40px;
+  background: var(--bg); color: var(--text);
+  font-family: var(--sans);
+}
+.shell {
+  max-width: 1040px; margin: 0 auto;
+  display: flex; flex-wrap: wrap; gap: 28px;
+  align-items: flex-start; justify-content: center;
+}
+
+/* ---- Phone Bezel ---- */
+.bezel {
+  width: 396px; height: 816px; padding: 8px;
+  border-radius: 50px; background: #18181d;
+  box-shadow: 0 28px 80px rgba(0,0,0,.65), inset 0 0 0 1px rgba(255,255,255,.08);
+  flex: none;
+}
+.phone {
+  width: 380px; height: 800px; border-radius: 42px;
+  background: #faf9f7; color: #18181b;
+  position: relative; overflow: hidden;
+  user-select: none; -webkit-user-select: none;
+}
+.status {
+  position: absolute; left: 0; right: 0; top: 0; height: 34px; z-index: 60;
+  padding: 0 24px; display: flex; align-items: center; justify-content: space-between;
+  font: 600 12px/1 var(--sans); color: #18181b;
+  transition: color .25s, background .25s;
+}
+.status.dark { color: #f4f4f6; }
+.status-right { display: flex; align-items: center; gap: 8px; }
+.awake-pill {
+  display: none; align-items: center; gap: 4px;
+  padding: 2px 7px; border-radius: 99px;
+  background: rgba(24,24,27,.82); color: #f4f4f6;
+  font: 600 10px/1.2 var(--sans); letter-spacing: .02em;
+  border: 1px solid rgba(255,255,255,.16);
+}
+.awake-pill.on { display: inline-flex; }
+.awake-pill i {
+  width: 5px; height: 5px; border-radius: 50%; background: var(--good);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.batt {
+  width: 19px; height: 10px; border-radius: 3px;
+  border: 1.5px solid currentColor; position: relative;
+}
+.batt::after {
+  content: ""; position: absolute; left: 1.5px; top: 1.5px; bottom: 1.5px;
+  width: 11px; background: currentColor; border-radius: 1px;
+}
+
+/* ---- Screens inside phone ---- */
+.screen {
+  position: absolute; inset: 0; padding-top: 34px;
+  display: none; flex-direction: column;
+}
+.screen.active { display: flex; }
+
+/* ---- Browser Web Page ---- */
+.webpage {
+  flex: 1; overflow-y: auto; background: #f8f7f4; color: #18181b;
+  padding-bottom: 130px; position: relative;
+  scroll-behavior: smooth;
+}
+.site-head {
+  background: linear-gradient(155deg, #1b2434, #28364e);
+  color: #fff; padding: 18px 20px 20px;
+}
+.site-brand { font: 700 12px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; opacity: .7; }
+.site-head h1 { margin: 8px 0 4px; font: 700 22px/1.2 var(--sans); letter-spacing: -.02em; }
+.site-head p { margin: 0; font: 400 13px/1.4 var(--sans); opacity: .78; }
+.chips-row {
+  display: flex; gap: 8px; padding: 14px 16px 6px; overflow-x: auto;
+}
+.fchip {
+  flex: none; padding: 8px 13px; border-radius: 99px;
+  border: 1px solid rgba(24,24,27,.14); background: #fff;
+  font: 500 13px/1 var(--sans); color: #27272a;
+  transition: all .22s; cursor: pointer;
+}
+.fchip.on { background: #18181b; color: #fff; border-color: #18181b; }
+.fchip.hl { box-shadow: 0 0 0 3px rgba(24,24,27,.22), 0 0 0 1px #18181b; }
+
+.search-strip {
+  margin: 8px 16px 12px; display: flex; gap: 8px;
+}
+.search-input {
+  flex: 1; height: 40px; border-radius: 12px; border: 1px solid rgba(24,24,27,.14);
+  background: #fff; padding: 0 12px; font: 400 14px/40px var(--sans); color: #18181b;
+  transition: box-shadow .2s, border-color .2s;
+}
+.search-input.hl { border-color: #18181b; box-shadow: 0 0 0 3px rgba(24,24,27,.16); }
+
+.flight-list { padding: 0 16px; display: flex; flex-direction: column; gap: 10px; }
+.fcard {
+  background: #fff; border-radius: 16px; padding: 14px 15px;
+  border: 1px solid rgba(24,24,27,.08);
+  box-shadow: 0 2px 10px rgba(0,0,0,.03);
+  transition: transform .22s, box-shadow .22s, opacity .25s, border-color .22s;
+}
+.fcard.dimmed { opacity: .28; transform: scale(.98); }
+.fcard.picked { border-color: #18181b; box-shadow: 0 0 0 2px rgba(24,24,27,.18), 0 8px 24px rgba(0,0,0,.08); }
+.fcard-top { display: flex; justify-content: space-between; align-items: baseline; }
+.fcard-time { font: 700 16px/1.2 var(--sans); }
+.fcard-price { font: 700 17px/1.2 var(--sans); color: #18181b; }
+.fcard-meta { margin-top: 5px; display: flex; justify-content: space-between; font: 400 12.5px/1.3 var(--sans); color: #666670; }
+.tag-direct {
+  display: inline-block; padding: 2px 7px; border-radius: 6px;
+  background: #ecfdf5; color: #047857; font: 600 11px/1.2 var(--sans);
+}
+.tag-stop {
+  display: inline-block; padding: 2px 7px; border-radius: 6px;
+  background: #fef3c7; color: #92400e; font: 600 11px/1.2 var(--sans);
+}
+.fcard-cta {
+  margin-top: 11px; width: 100%; height: 36px; border-radius: 10px;
+  border: 0; background: #f4f4f6; color: #18181b;
+  font: 600 13px/36px var(--sans); text-align: center;
+  transition: background .2s, color .2s;
+}
+.fcard.picked .fcard-cta { background: #18181b; color: #fff; }
+
+.checkout-box {
+  margin: 12px 16px; background: #fff; border-radius: 16px; padding: 15px;
+  border: 1px solid rgba(24,24,27,.1); display: none;
+}
+.checkout-box.show { display: block; }
+.checkout-box h3 { margin: 0 0 8px; font: 700 15px/1.2 var(--sans); }
+.promo-row { display: flex; gap: 8px; margin: 10px 0; }
+.promo-badge {
+  display: none; font: 600 12px/1.3 var(--sans); color: #047857;
+  background: #ecfdf5; padding: 6px 10px; border-radius: 9px; margin-bottom: 10px;
+}
+.promo-badge.show { display: block; }
+.pay-btn {
+  width: 100%; height: 42px; border-radius: 12px; border: 0;
+  background: #18181b; color: #fff; font: 600 14px/42px var(--sans); text-align: center;
+}
+
+/* ---- Agent Visual Aura & Action Cursor ---- */
+.agent-aura {
+  position: absolute; inset: 0; z-index: 42; pointer-events: none;
+  border-radius: 42px; opacity: 0; transition: opacity .3s;
+  box-shadow:
+    inset 0 0 0 2.5px rgba(255,255,255,.78),
+    inset 0 0 24px rgba(244,244,246,.34),
+    inset 0 0 46px rgba(110,231,183,.18);
+}
+.agent-aura.on {
+  opacity: 1;
+  animation: auraBreath 2.6s ease-in-out infinite;
+}
+@keyframes auraBreath {
+  0%, 100% {
+    box-shadow:
+      inset 0 0 0 2px rgba(255,255,255,.68),
+      inset 0 0 20px rgba(244,244,246,.24),
+      inset 0 0 42px rgba(110,231,183,.14);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 3px rgba(255,255,255,.92),
+      inset 0 0 32px rgba(244,244,246,.38),
+      inset 0 0 60px rgba(110,231,183,.26);
+  }
+}
+.tap-cursor {
+  position: absolute; width: 42px; height: 42px; margin: -21px 0 0 -21px;
+  border-radius: 50%; z-index: 46; pointer-events: none; opacity: 0;
+  border: 2px solid #18181b; background: rgba(255,255,255,.45);
+  box-shadow: 0 4px 18px rgba(0,0,0,.28), 0 0 0 1px rgba(255,255,255,.85);
+  transition: left .42s cubic-bezier(.22,1,.36,1), top .42s cubic-bezier(.22,1,.36,1), opacity .2s, transform .18s;
+}
+.tap-cursor.on { opacity: 1; }
+.tap-cursor.press { transform: scale(.74); background: rgba(24,24,27,.22); }
+.tap-ripple {
+  position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+  border-radius: 50%; z-index: 45; pointer-events: none;
+  border: 2px solid rgba(24,24,27,.65); opacity: 0;
+}
+.tap-ripple.pop { animation: ripplePop .52s ease-out forwards; }
+@keyframes ripplePop {
+  0% { transform: scale(.55); opacity: .9; }
+  100% { transform: scale(2.0); opacity: 0; }
+}
+.shutter-flash {
+  position: absolute; inset: 0; z-index: 44; pointer-events: none;
+  background: rgba(255,255,255,.35); opacity: 0;
+}
+.shutter-flash.pop { animation: flashPop .24s ease-out forwards; }
+@keyframes flashPop { 0% { opacity: .6; } 100% { opacity: 0; } }
+
+/* ---- Bone Domain Pill & Floating Frosted Dock ---- */
+.domain-pill {
+  position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%);
+  height: 32px; min-width: 132px; padding: 0 16px; border-radius: 16px;
+  background: rgba(22,22,27,.86); backdrop-filter: blur(16px);
+  color: #f4f4f6; font: 500 13.5px/32px var(--sans); text-align: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,.22), inset 0 0 0 1px rgba(255,255,255,.14);
+  z-index: 35; transition: opacity .22s, transform .22s;
+}
+.domain-pill.hide { opacity: 0; transform: translate(-50%, 10px); pointer-events: none; }
+
+.dock {
+  position: absolute; left: 10px; right: 10px; bottom: 18px; height: 60px;
+  border-radius: 30px; z-index: 36;
+  background: rgba(246,246,249,.86); backdrop-filter: blur(18px);
+  box-shadow: 0 10px 28px rgba(0,0,0,.16), inset 0 0 0 1px rgba(0,0,0,.09), inset 0 1px 0 rgba(255,255,255,.65);
+  display: flex; align-items: center; justify-content: space-around; padding: 0 8px;
+  transition: opacity .22s, transform .25s;
+}
+.dock.hide { opacity: 0; transform: translateY(20px); pointer-events: none; }
+.dock-btn {
+  width: 58px; height: 52px; border: 0; background: transparent; color: #18181b;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 24px; cursor: pointer; position: relative; padding: 0;
+  transition: background .15s, transform .12s;
+}
+.dock-btn:active { background: rgba(0,0,0,.08); transform: scale(.93); }
+.dock-plus-cap {
+  width: 46px; height: 38px; border-radius: 19px;
+  background: rgba(0,0,0,.07); border: 1px solid rgba(0,0,0,.09);
+  display: flex; align-items: center; justify-content: center;
+}
+.tabs-box {
+  width: 19px; height: 19px; border-radius: 5.5px; border: 1.9px solid #18181b;
+  font: 700 11px/15px var(--sans); text-align: center;
+}
+.ai-dot {
+  position: absolute; top: 10px; right: 13px; width: 6px; height: 6px;
+  border-radius: 50%; background: #10b981; display: none;
+  box-shadow: 0 0 0 2px rgba(246,246,249,.9);
+}
+.ai-dot.on { display: block; }
+
+/* ---- Long-Press "+" Popover Menu ---- */
+.plus-menu {
+  position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%) scale(.94);
+  min-width: 196px; padding: 6px; border-radius: 18px;
+  background: rgba(22,22,27,.95); backdrop-filter: blur(20px);
+  box-shadow: 0 14px 36px rgba(0,0,0,.38), inset 0 0 0 1px rgba(255,255,255,.14);
+  z-index: 48; opacity: 0; pointer-events: none;
+  transition: opacity .16s, transform .18s;
+}
+.plus-menu.open { opacity: 1; transform: translateX(-50%) scale(1); pointer-events: auto; }
+.pm-item {
+  display: flex; align-items: center; gap: 11px;
+  padding: 11px 13px; border-radius: 12px; color: #f4f4f6;
+  font: 500 14px/1.2 var(--sans); cursor: pointer;
+}
+.pm-item:hover { background: rgba(255,255,255,.1); }
+
+/* ---- Agent Running Control Pill + Expandable CLI Drawer ---- */
+.agent-pill-wrap {
+  position: absolute; left: 14px; right: 14px; bottom: 18px; z-index: 48;
+  display: flex; flex-direction: column; gap: 8px;
+  opacity: 0; transform: translateY(20px); pointer-events: none;
+  transition: opacity .24s, transform .26s cubic-bezier(.22,1,.36,1);
+}
+.agent-pill-wrap.on { opacity: 1; transform: translateY(0); pointer-events: auto; }
+
+.cli-drawer {
+  background: rgba(18,18,22,.94); backdrop-filter: blur(20px);
+  border-radius: 22px; padding: 12px 14px; color: #e4e4ea;
+  box-shadow: 0 14px 36px rgba(0,0,0,.38), inset 0 0 0 1px rgba(255,255,255,.14);
+  max-height: 220px; overflow-y: auto; display: none;
+}
+.cli-drawer.open { display: block; }
+.cli-drawer-hd {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 8px; font: 600 11px/1 var(--sans); letter-spacing: .06em;
+  text-transform: uppercase; color: #9b9ba6;
+}
+.cli-line {
+  font: 400 11.5px/1.45 var(--mono); margin: 5px 0; word-break: break-word;
+}
+.cli-line .cmd { color: #f4f4f6; }
+.cli-line .prompt { color: var(--good); margin-right: 5px; }
+.cli-line .out { color: #9b9ba6; display: block; padding-left: 12px; font-size: 11px; }
+
+.agent-pill {
+  height: 54px; border-radius: 27px; padding: 0 8px 0 16px;
+  background: rgba(21,21,25,.92); backdrop-filter: blur(20px);
+  box-shadow: 0 12px 32px rgba(0,0,0,.34), inset 0 0 0 1px rgba(255,255,255,.16);
+  display: flex; align-items: center; gap: 10px; color: #f4f4f6;
+}
+.pulse-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--good); flex: none;
+  animation: pulse 1.3s ease-in-out infinite;
+}
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.8); } }
+.agent-status {
+  flex: 1; min-width: 0; cursor: pointer;
+}
+.agent-status b {
+  display: block; font: 500 13.5px/1.2 var(--sans);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.agent-status span {
+  display: block; font: 400 11px/1.2 var(--mono); color: #9b9ba6; margin-top: 2px;
+}
+.stop-btn {
+  height: 38px; padding: 0 15px; border-radius: 19px; border: 0;
+  background: #f4f4f6; color: #141418; font: 600 13px/38px var(--sans);
+  cursor: pointer; flex: none;
+}
+.stop-btn:active { transform: scale(.95); }
+
+/* ---- Floating Resume Chip (when user took over to log in) ---- */
+.resume-chip {
+  position: absolute; left: 50%; bottom: 124px; transform: translateX(-50%);
+  height: 36px; padding: 0 14px; border-radius: 18px; z-index: 47;
+  background: rgba(21,21,25,.92); color: #f4f4f6; border: 1px solid rgba(255,255,255,.18);
+  box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  display: none; align-items: center; gap: 8px;
+  font: 600 12.5px/1 var(--sans); cursor: pointer;
+}
+.resume-chip.on { display: inline-flex; }
+.resume-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+
+/* ---- Frosted Dark-Glass Bottom Sheets (Composer & Modals — BoneQrSheet language) ---- */
+.scrim {
+  position: absolute; inset: 0; z-index: 50;
+  background: rgba(0,0,0,.44); opacity: 0; pointer-events: none;
+  transition: opacity .22s;
+}
+.scrim.on { opacity: 1; pointer-events: auto; }
+
+.sheet {
+  position: absolute; left: 10px; right: 10px; bottom: 14px; z-index: 52;
+  border-radius: 28px; padding: 12px 18px 18px;
+  background: rgba(21,21,25,.95); backdrop-filter: blur(22px);
+  color: #f6f6f8;
+  box-shadow: 0 18px 50px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.16), inset 0 1px 0 rgba(255,255,255,.18);
+  transform: translateY(115%); transition: transform .28s cubic-bezier(.22,1,.36,1);
+}
+.sheet.open { transform: translateY(0); }
+.handle {
+  width: 36px; height: 4px; border-radius: 2px;
+  background: rgba(255,255,255,.22); margin: 0 auto 14px;
+}
+.sheet-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px;
+}
+.ctx-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 99px;
+  background: rgba(255,255,255,.09); color: #d4d4dc;
+  font: 500 11.5px/1 var(--sans);
+}
+.ctx-badge.warn { background: rgba(251,191,36,.16); color: var(--warn); }
+.ctx-badge.good { background: rgba(110,231,183,.16); color: var(--good); }
+.model-pill {
+  padding: 5px 10px; border-radius: 99px; border: 1px solid rgba(255,255,255,.12);
+  background: transparent; color: #a6a6b0; font: 500 11px/1 var(--mono); cursor: pointer;
+}
+.composer-box {
+  width: 100%; min-height: 76px; resize: none; border-radius: 16px;
+  border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06);
+  color: #f6f6f8; padding: 12px 13px; font: 400 14.5px/1.4 var(--sans);
+  outline: none;
+}
+.composer-box:focus { border-color: rgba(255,255,255,.32); }
+.composer-box::placeholder { color: #7e7e8a; }
+.preset-row {
+  display: flex; gap: 6px; overflow-x: auto; margin: 10px 0 12px;
+}
+.preset {
+  flex: none; padding: 6px 10px; border-radius: 10px;
+  background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.09);
+  color: #d4d4dc; font: 400 12px/1.2 var(--sans); cursor: pointer;
+}
+.preset:hover { background: rgba(255,255,255,.13); }
+.sheet-actions { display: flex; gap: 9px; align-items: center; }
+.btn-primary {
+  flex: 1; height: 44px; border-radius: 14px; border: 0;
+  background: #f4f4f6; color: #141418; font: 600 14px/44px var(--sans);
+  cursor: pointer; text-align: center;
+}
+.btn-secondary {
+  height: 44px; padding: 0 16px; border-radius: 14px;
+  border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.09);
+  color: #f2f2f5; font: 500 13.5px/42px var(--sans); cursor: pointer;
+}
+.btn-icon {
+  width: 44px; height: 44px; border-radius: 14px;
+  border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.07);
+  color: #d4d4dc; display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.modal-title { margin: 2px 0 6px; font: 700 18px/1.25 var(--sans); }
+.modal-body { margin: 0 0 14px; font: 400 14px/1.5 var(--sans); color: #b8b8c2; }
+.modal-card {
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1);
+  border-radius: 14px; padding: 11px 13px; margin-bottom: 14px;
+  font: 400 13px/1.45 var(--sans); color: #e4e4ea;
+}
+.modal-card b { color: #fff; }
+
+/* ---- Settings -> AI Screen ---- */
+.settings-screen {
+  background: #101014; color: #f4f4f6; overflow-y: auto; padding-bottom: 30px;
+}
+.s-topbar {
+  height: 52px; padding: 0 16px; display: flex; align-items: center; gap: 12px;
+  border-bottom: 1px solid rgba(255,255,255,.08); flex: none;
+}
+.s-back {
+  width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08);
+  color: #fff; font: 500 16px/34px var(--sans); cursor: pointer;
+}
+.s-topbar h2 { margin: 0; font: 600 17px/1 var(--sans); }
+.s-group {
+  margin: 14px 14px 0; background: #19191f; border-radius: 18px;
+  border: 1px solid rgba(255,255,255,.07); overflow: hidden;
+}
+.s-row {
+  padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border-bottom: 1px solid rgba(255,255,255,.06);
+}
+.s-row:last-child { border-bottom: 0; }
+.s-row-col { padding: 14px 16px; border-bottom: 1px solid rgba(255,255,255,.06); }
+.s-row-col:last-child { border-bottom: 0; }
+.s-lbl b { display: block; font: 500 14.5px/1.25 var(--sans); color: #f4f4f6; }
+.s-lbl span { display: block; font: 400 12px/1.35 var(--sans); color: #8e8e9a; margin-top: 3px; }
+.s-cat {
+  padding: 16px 20px 6px; font: 600 11.5px/1 var(--sans);
+  letter-spacing: .06em; text-transform: uppercase; color: #8e8e9a;
+}
+.switch {
+  width: 46px; height: 27px; border-radius: 99px; background: #32323c;
+  position: relative; cursor: pointer; flex: none; transition: background .2s;
+}
+.switch::after {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 21px; height: 21px;
+  border-radius: 50%; background: #fff; transition: transform .2s;
+}
+.switch.on { background: #f4f4f6; }
+.switch.on::after { transform: translateX(19px); background: #141418; }
+.seg2 {
+  display: flex; gap: 6px; margin-top: 10px;
+}
+.seg2 button {
+  flex: 1; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12);
+  background: transparent; color: #a6a6b0; font: 500 12.5px/1 var(--sans); cursor: pointer;
+}
+.seg2 button.on { background: #f4f4f6; color: #141418; border-color: #f4f4f6; font-weight: 600; }
+.key-in {
+  width: 100%; height: 38px; margin-top: 9px; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.12); background: #111116; color: #f4f4f6;
+  padding: 0 11px; font: 400 12.5px/38px var(--mono); outline: none;
+}
+.model-select {
+  width: 100%; height: 38px; margin-top: 8px; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.12); background: #111116; color: #f4f4f6;
+  padding: 0 10px; font: 400 12.5px/38px var(--mono);
+}
+
+/* ---- Memory Explorer Screen ---- */
+.file-item {
+  padding: 12px 16px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid rgba(255,255,255,.06); cursor: pointer;
+}
+.file-item:hover { background: rgba(255,255,255,.04); }
+.file-item b { font: 500 13.5px/1.2 var(--mono); color: #f4f4f6; display: block; }
+.file-item span { font: 400 11.5px/1.3 var(--sans); color: #8e8e9a; }
+.file-viewer {
+  margin: 12px 14px 0; background: #16161b; border-radius: 16px; padding: 13px 14px;
+  border: 1px solid rgba(255,255,255,.09);
+}
+.file-viewer pre {
+  margin: 8px 0 0; font: 400 11.5px/1.5 var(--mono); color: #d4d4dc;
+  white-space: pre-wrap;
+}
+
+/* ---- Side Controls Panel ---- */
+.panel {
+  flex: 1 1 320px; max-width: 440px; padding-top: 6px;
+}
+.panel h1 { margin: 0 0 6px; font: 700 22px/1.2 var(--sans); letter-spacing: -.02em; }
+.panel p.sub { margin: 0 0 18px; font: 400 14px/1.5 var(--sans); color: var(--muted); }
+.nav-pills { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+.nav-pills button {
+  padding: 9px 14px; border-radius: 11px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--muted); font: 500 13px/1 var(--sans); cursor: pointer;
+}
+.nav-pills button.on { background: var(--text); color: #121216; border-color: var(--text); font-weight: 600; }
+
+.card-box {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  padding: 15px 16px; margin-bottom: 14px;
+}
+.card-box h3 { margin: 0 0 8px; font: 600 13px/1.2 var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.card-box ul { margin: 0; padding-left: 17px; font: 400 13.5px/1.55 var(--sans); color: #d4d4dc; }
+.card-box li { margin-bottom: 5px; }
+.demo-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.demo-btns button {
+  padding: 9px 13px; border-radius: 10px; border: 1px solid var(--line);
+  background: rgba(255,255,255,.06); color: var(--text); font: 500 12.5px/1 var(--sans); cursor: pointer;
+}
+.demo-btns button.prim { background: var(--text); color: #141418; border-color: var(--text); font-weight: 600; }
+.toast-msg {
+  position: absolute; left: 50%; top: 44px; transform: translateX(-50%) translateY(-10px);
+  padding: 8px 14px; border-radius: 99px; background: rgba(20,20,24,.94); color: #f4f4f6;
+  border: 1px solid rgba(255,255,255,.14); font: 500 12.5px/1 var(--sans);
+  z-index: 70; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  white-space: nowrap;
+}
+.toast-msg.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="bezel">
+    <div class="phone" id="phone">
+      <div class="status" id="statusBar">
+        <span>9:41</span>
+        <div class="status-right">
+          <span class="awake-pill" id="awakePill"><i></i>AWAKE</span>
+          <span class="batt"></span>
+        </div>
+      </div>
+
+      <div class="toast-msg" id="toast"></div>
+
+      <!-- SCREEN 1: BROWSER -->
+      <div class="screen active" id="scrBrowser">
+        <div class="webpage" id="webpage">
+          <div class="site-head">
+            <div class="site-brand">SKYBOUND FLIGHTS</div>
+            <h1>Dubai → Tokyo</h1>
+            <p>Fri, Jan 15 · 1 Adult · Economy</p>
+          </div>
+          <div class="chips-row">
+            <div class="fchip" id="chipDirect">Direct only</div>
+            <div class="fchip" id="chipPrice">Sort: Price</div>
+            <div class="fchip" id="chipBag">Carry-on incl.</div>
+          </div>
+          <div class="search-strip">
+            <div class="search-input" id="seatNote">Seat preference…</div>
+          </div>
+          <div class="flight-list" id="flightList">
+            <div class="fcard" id="fl1">
+              <div class="fcard-top"><span class="fcard-time">02:40 → 17:15</span><span class="fcard-price">$342</span></div>
+              <div class="fcard-meta"><span>EK 318 · DXB → NRT</span><span class="tag-direct">Direct · 9h 35m</span></div>
+              <div class="fcard-cta">Select flight</div>
+            </div>
+            <div class="fcard" id="fl2">
+              <div class="fcard-top"><span class="fcard-time">06:10 → 23:55</span><span class="fcard-price">$265</span></div>
+              <div class="fcard-meta"><span>QR 806 · via DOH</span><span class="tag-stop">1 stop · 12h 45m</span></div>
+              <div class="fcard-cta">Select flight</div>
+            </div>
+            <div class="fcard" id="fl3">
+              <div class="fcard-top"><span class="fcard-time">08:20 → 22:45</span><span class="fcard-price">$318</span></div>
+              <div class="fcard-meta"><span>JL 44 · DXB → HND</span><span class="tag-direct">Direct · 9h 25m</span></div>
+              <div class="fcard-cta">Select flight</div>
+            </div>
+          </div>
+          <div class="checkout-box" id="checkoutBox">
+            <h3>Review &amp; Checkout</h3>
+            <div style="font-size:13px;color:#555;margin-bottom:8px;">JL 44 · DXB → HND · Direct · Aisle seat requested</div>
+            <div class="promo-row">
+              <div class="search-input" id="promoInput" style="height:36px;line-height:36px;font-size:13px;">Promo code</div>
+            </div>
+            <div class="promo-badge" id="promoBadge">✓ Code WINTER10 applied — Saved $34 (Total: $284)</div>
+            <div class="pay-btn" id="payBtn">Sign in &amp; Pay $284</div>
+          </div>
+        </div>
+
+        <!-- Visual Agent Overlay -->
+        <div class="agent-aura" id="agentAura"></div>
+        <div class="tap-cursor" id="tapCursor"></div>
+        <div class="tap-ripple" id="tapRipple"></div>
+        <div class="shutter-flash" id="shutterFlash"></div>
+
+        <!-- Floating Resume Chip -->
+        <button class="resume-chip" id="resumeChip"><i></i>Signed in? Resume AI</button>
+
+        <!-- Domain Pill -->
+        <div class="domain-pill" id="domainPill">skybound.travel</div>
+
+        <!-- Long-press "+" Menu -->
+        <div class="plus-menu" id="plusMenu">
+          <div class="pm-item" id="pmQr">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+            Scan QR code
+          </div>
+          <div class="pm-item" id="pmIncog">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="15" r="2.5"/><circle cx="15" cy="15" r="2.5"/><path d="M3 11h18M6 11l1.5-5h9L18 11"/></svg>
+            New incognito tab
+          </div>
+        </div>
+
+        <!-- Bone 5-Button Floating Dock -->
+        <div class="dock" id="dock">
+          <button class="dock-btn" title="Reload">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+          <button class="dock-btn" title="Tabs"><div class="tabs-box">3</div></button>
+          <button class="dock-btn" id="btnPlus" title="New tab (long-press for QR)">
+            <div class="dock-plus-cap">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </div>
+          </button>
+          <button class="dock-btn" id="btnSlot4" title="QR / AI">
+            <span id="slot4Icon"></span>
+            <span class="ai-dot" id="aiDot"></span>
+          </button>
+          <button class="dock-btn" id="btnMenu" title="Settings">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="6" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="18" r="1.7"/></svg>
+          </button>
+        </div>
+
+        <!-- Running Agent Control Pill + CLI Peek -->
+        <div class="agent-pill-wrap" id="agentPillWrap">
+          <div class="cli-drawer" id="cliDrawer">
+            <div class="cli-drawer-hd">
+              <span>Live Sandbox CLI · just-bash</span>
+              <span id="cliStepCount">0 cmds</span>
+            </div>
+            <div id="cliLines"></div>
+          </div>
+          <div class="agent-pill">
+            <span class="pulse-dot"></span>
+            <div class="agent-status" id="agentStatusToggle">
+              <b id="agentStatusText">Starting agent…</b>
+              <span id="agentSubText">Tap to inspect CLI</span>
+            </div>
+            <button class="stop-btn" id="btnStopAgent">Stop</button>
+          </div>
+        </div>
+
+        <!-- Scrim + Composer Sheet -->
+        <div class="scrim" id="scrim"></div>
+        <div class="sheet" id="composerSheet">
+          <div class="handle"></div>
+          <div class="sheet-meta">
+            <span class="ctx-badge">skybound.travel · 3 tabs</span>
+            <button class="model-pill" id="composerModelPill">deepseek-v4.1-flash</button>
+          </div>
+          <textarea class="composer-box" id="composerInput" placeholder="Tell Bone what to do on this page…">Find the cheapest direct flight to Tokyo, apply any promo code from my deals tab, and pause before paying.</textarea>
+          <div class="preset-row">
+            <button class="preset" data-p="Find the cheapest direct flight to Tokyo, apply any promo code, and pause before paying.">Cheapest direct flight</button>
+            <button class="preset" data-p="Remember I prefer aisle seats and direct flights, then filter this list.">Save preference + filter</button>
+            <button class="preset" data-p="Compare prices across my open tabs and summarize.">Compare open tabs</button>
+          </div>
+          <div class="sheet-actions">
+            <button class="btn-icon" id="btnOpenMemoryFromSheet" title="Browse Memory">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z"/></svg>
+            </button>
+            <button class="btn-primary" id="btnRunAgent">Run agent</button>
+          </div>
+        </div>
+
+        <!-- Yield / Result Modal Sheet -->
+        <div class="sheet" id="modalSheet">
+          <div class="handle"></div>
+          <div class="sheet-meta">
+            <span class="ctx-badge warn" id="modalBadge">Control yielded</span>
+            <span style="font:500 11px/1 var(--mono);color:#8e8e9a;" id="modalElapsed">6.4s · 4 steps</span>
+          </div>
+          <h2 class="modal-title" id="modalTitle">Sign in to complete payment</h2>
+          <p class="modal-body" id="modalBody">I selected the cheapest direct flight and applied promo code WINTER10. I stopped before checkout so you can sign in and confirm payment.</p>
+          <div class="modal-card" id="modalCard">
+            <b>JL 44 · DXB → HND</b> (Direct · 9h 25m)<br>
+            Aisle seat preference read from <code>/memory/values.md</code><br>
+            Total after <code>WINTER10</code>: <b>$284</b> (was $318)
+          </div>
+          <div class="sheet-actions" id="modalActions">
+            <button class="btn-secondary" id="btnModalSecondary">Dismiss</button>
+            <button class="btn-primary" id="btnModalPrimary">Let me handle it</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SCREEN 2: SETTINGS -> AI -->
+      <div class="screen settings-screen" id="scrSettings">
+        <div class="s-topbar">
+          <button class="s-back" id="sBack">←</button>
+          <h2>AI Agent</h2>
+        </div>
+        <div class="s-group">
+          <div class="s-row">
+            <div class="s-lbl">
+              <b>Enable AI Agent</b>
+              <span>Off by default. Replaces QR button on dock (QR moves to + long-press).</span>
+            </div>
+            <div class="switch on" id="swAiEnabled"></div>
+          </div>
+        </div>
+
+        <div class="s-cat">Provider &amp; Model</div>
+        <div class="s-group">
+          <div class="s-row-col">
+            <div class="s-lbl"><b>Provider</b><span>Bring your own API key. Stored privately on device.</span></div>
+            <div class="seg2" id="providerSeg">
+              <button class="on" data-prov="opencode">OpenCode Go</button>
+              <button data-prov="openrouter">OpenRouter</button>
+            </div>
+          </div>
+          <div class="s-row-col">
+            <div class="s-lbl"><b id="keyLabel">OpenCode Go API Key</b><span>Never sent anywhere except your selected provider.</span></div>
+            <input class="key-in" type="password" id="apiKeyInput" value="sk-opencode-••••••••••••••••" />
+          </div>
+          <div class="s-row-col">
+            <div class="s-lbl"><b>Model</b><span>Vision + tool-capable models fetched from provider.</span></div>
+            <select class="model-select" id="modelSelect">
+              <option value="deepseek-v4.1-flash">deepseek-v4.1-flash ($0.15/M · Vision+Tools)</option>
+              <option value="mimo-v2.6-flash">mimo-v2.6-flash ($0.14/M · Vision+Tools)</option>
+              <option value="claude-haiku-5-5">claude-haiku-5-5 ($0.10/M · Vision+Tools)</option>
+              <option value="deepseek-v4.1-flash-free">deepseek-v4.1-flash-free (Free · Zen)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="s-cat">Private Memory &amp; Storage</div>
+        <div class="s-group">
+          <div class="s-row" id="rowExploreMem" style="cursor:pointer;">
+            <div class="s-lbl">
+              <b>Explore Memory Files</b>
+              <span>files/ai/memory · 4 files (3.2 KB)</span>
+            </div>
+            <span style="color:#8e8e9a;font-size:18px;">›</span>
+          </div>
+          <div class="s-row" id="rowExportMem" style="cursor:pointer;">
+            <div class="s-lbl">
+              <b>Export Memory (.zip)</b>
+              <span>Save or share all notes and values.md</span>
+            </div>
+            <span style="color:#8e8e9a;font-size:13px;">Export</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SCREEN 3: MEMORY EXPLORER -->
+      <div class="screen settings-screen" id="scrMemory">
+        <div class="s-topbar">
+          <button class="s-back" id="mBack">←</button>
+          <h2>Memory Files</h2>
+        </div>
+        <div class="s-cat">/memory (App-private storage)</div>
+        <div class="s-group" id="memFileList"></div>
+        <div class="file-viewer" id="memViewer">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b style="font:600 12.5px/1 var(--mono);" id="memFileName">values.md</b>
+            <button class="model-pill" id="btnShareFile">Share</button>
+          </div>
+          <pre id="memFileBody"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL: INTERACTIVE CONTROLS & SPEC -->
+  <div class="panel">
+    <h1>Bone AI Agent Prototype</h1>
+    <p class="sub">Interactive mockup of the visual in-browser agent, dock ergonomics, Settings → AI, and Bruv-style private filesystem memory.</p>
+
+    <div class="nav-pills" id="screenTabs">
+      <button class="on" data-scr="browser">Browser &amp; Dock</button>
+      <button data-scr="settings">Settings → AI</button>
+      <button data-scr="memory">Memory Explorer</button>
+    </div>
+
+    <div class="card-box">
+      <h3>Try Every Flow</h3>
+      <div class="demo-btns">
+        <button class="prim" id="pPlayWalkthrough">▶ Play Agent Walkthrough</button>
+        <button id="pToggleAi">Toggle AI: ON</button>
+        <button id="pLongPressPlus">Trigger + Long-Press</button>
+        <button id="pOpenComposer">Open AI Composer</button>
+        <button id="pShowDone">Preview Done Modal</button>
+        <button id="pReset">Reset Page</button>
+      </div>
+    </div>
+
+    <div class="card-box">
+      <h3>What To Judge</h3>
+      <ul>
+        <li><b>Default off:</b> Toggle AI OFF above — the 4th dock button reverts to QR Scan, while long-pressing <code>+</code> <i>still</i> shows Scan QR code.</li>
+        <li><b>Visual control:</b> Hit <b>Play Agent Walkthrough</b> to watch the screen-awake indicator, luminous border aura, live tap cursor/ripples, expandable <code>just-bash</code> CLI log, and instant Stop button.</li>
+        <li><b>Yielding control:</b> Notice how the agent stops before payment, clears screen-awake, pops a frosted modal, and hands back a <i>Resume AI</i> chip if you log in manually.</li>
+        <li><b>Monochrome Bone fit:</b> Everything stays within Bone's frosted dark/light liquid-glass palette (no loud neon AI gradients).</li>
+        <li><b>Memory ownership:</b> Open <b>Memory Explorer</b> to inspect <code>values.md</code>, <code>notes/</code>, and export.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let aiEnabled = true;
+  let running = false;
+  let runToken = 0;
+  let plusTimer = null;
+  let cliOpen = false;
+  let selectedFile = 'values.md';
+
+  const MEM_FILES = {
+    'values.md': `# Values & Preferences\n- Always prefer direct flights over layovers.\n- Prefer aisle seats when available.\n- Never complete payment or enter passwords — yield to user.\n- Default currency: USD.`,
+    'notes/travel.md': `# Travel Notes\n- Home airport: DXB (Dubai).\n- Checked DXB → Tokyo Jan 15: JL 44 ($318 direct) beats EK 318 ($342).\n- Promo code WINTER10 saved $34 on Skybound.`,
+    'notes/diet.md': `# Food & Diet\n- Vegetarian.\n- Allergic to peanuts (strictly avoid).`,
+    'scratch/flights.json': `[\n  {"code":"JL 44","direct":true,"price":318},\n  {"code":"EK 318","direct":true,"price":342}\n]`
+  };
+
+  const ICON_QR = `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12" stroke-opacity=".55"/></svg>`;
+  const ICON_AI = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/><circle cx="19" cy="5" r="1.2" fill="currentColor" stroke="none"/></svg>`;
+
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => t.classList.remove('show'), 2100);
+  }
+
+  function syncAiToggle() {
+    $('slot4Icon').innerHTML = aiEnabled ? ICON_AI : ICON_QR;
+    $('btnSlot4').title = aiEnabled ? 'AI Agent' : 'Scan QR code';
+    $('swAiEnabled').classList.toggle('on', aiEnabled);
+    $('pToggleAi').textContent = `Toggle AI: ${aiEnabled ? 'ON' : 'OFF'}`;
+  }
+
+  function showScreen(name) {
+    ['scrBrowser', 'scrSettings', 'scrMemory'].forEach(id => $(id).classList.remove('active'));
+    const map = { browser: 'scrBrowser', settings: 'scrSettings', memory: 'scrMemory' };
+    $(map[name]).classList.add('active');
+    $('statusBar').classList.toggle('dark', name !== 'browser');
+    document.querySelectorAll('#screenTabs button').forEach(b => b.classList.toggle('on', b.dataset.scr === name));
+    closeOverlays();
+  }
+
+  function closeOverlays() {
+    $('scrim').classList.remove('on');
+    $('composerSheet').classList.remove('open');
+    $('modalSheet').classList.remove('open');
+    $('plusMenu').classList.remove('open');
+  }
+
+  function openComposer() {
+    if (!aiEnabled) { toast('Enable AI in Settings first'); return; }
+    showScreen('browser');
+    $('scrim').classList.add('on');
+    $('composerSheet').classList.add('open');
+  }
+
+  function renderMemList() {
+    const list = $('memFileList');
+    list.innerHTML = Object.entries(MEM_FILES).map(([path, body]) => {
+      const size = `${body.length} B`;
+      const active = path === selectedFile ? 'style="background:rgba(255,255,255,.07)"' : '';
+      return `<div class="file-item" data-f="${path}" ${active}><div><b>${path}</b><span>${size}</span></div><span style="color:#8e8e9a">›</span></div>`;
+    }).join('');
+    list.querySelectorAll('.file-item').forEach(el => {
+      el.onclick = () => { selectedFile = el.dataset.f; renderMemList(); };
+    });
+    $('memFileName').textContent = selectedFile;
+    $('memFileBody').textContent = MEM_FILES[selectedFile];
+  }
+
+  function addCli(cmd, out) {
+    const d = document.createElement('div');
+    d.className = 'cli-line';
+    d.innerHTML = `<span class="prompt">$</span><span class="cmd">${cmd}</span>${out ? `<span class="out">${out}</span>` : ''}`;
+    $('cliLines').appendChild(d);
+    $('cliDrawer').scrollTop = $('cliDrawer').scrollHeight;
+    $('cliStepCount').textContent = `${$('cliLines').children.length} cmds`;
+  }
+
+  function moveCursorTo(el) {
+    const pr = $('phone').getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    const x = er.left - pr.left + er.width / 2;
+    const y = er.top - pr.top + er.height / 2;
+    const c = $('tapCursor');
+    c.style.left = x + 'px';
+    c.style.top = y + 'px';
+    c.classList.add('on');
+    return { x, y };
+  }
+
+  async function visualTap(el, token) {
+    const { x, y } = moveCursorTo(el);
+    await wait(380, token);
+    $('tapCursor').classList.add('press');
+    const r = $('tapRipple');
+    r.style.left = x + 'px'; r.style.top = y + 'px';
+    r.classList.remove('pop'); void r.offsetWidth; r.classList.add('pop');
+    await wait(190, token);
+    $('tapCursor').classList.remove('press');
+  }
+
+  function wait(ms, token) {
+    return new Promise((res, rej) => setTimeout(() => token === runToken ? res() : rej('aborted'), ms));
+  }
+
+  function resetPage() {
+    runToken++;
+    running = false;
+    $('agentAura').classList.remove('on');
+    $('awakePill').classList.remove('on');
+    $('tapCursor').classList.remove('on');
+    $('agentPillWrap').classList.remove('on');
+    $('dock').classList.remove('hide');
+    $('domainPill').classList.remove('hide');
+    $('resumeChip').classList.remove('on');
+    $('aiDot').classList.remove('on');
+    $('chipDirect').classList.remove('on', 'hl');
+    $('chipPrice').classList.remove('on', 'hl');
+    $('seatNote').textContent = 'Seat preference…';
+    $('seatNote').classList.remove('hl');
+    $('fl1').classList.remove('picked', 'dimmed');
+    $('fl2').classList.remove('picked', 'dimmed');
+    $('fl3').classList.remove('picked', 'dimmed');
+    $('checkoutBox').classList.remove('show');
+    $('promoInput').textContent = 'Promo code';
+    $('promoBadge').classList.remove('show');
+    $('webpage').scrollTop = 0;
+    $('cliLines').innerHTML = '';
+    $('cliStepCount').textContent = '0 cmds';
+    closeOverlays();
+  }
+
+  function setAgentRunning(on) {
+    running = on;
+    $('agentAura').classList.toggle('on', on);
+    $('awakePill').classList.toggle('on', on);
+    $('agentPillWrap').classList.toggle('on', on);
+    $('dock').classList.toggle('hide', on);
+    $('domainPill').classList.toggle('hide', on);
+    if (!on) $('tapCursor').classList.remove('on');
+  }
+
+  function showModal(kind) {
+    $('scrim').classList.add('on');
+    $('modalSheet').classList.add('open');
+    if (kind === 'yield') {
+      $('modalBadge').className = 'ctx-badge warn';
+      $('modalBadge').textContent = 'Control yielded · Needs you';
+      $('modalElapsed').textContent = '6.4s · 6 cmds';
+      $('modalTitle').textContent = 'Sign in to complete payment';
+      $('modalBody').textContent = 'I selected the cheapest direct flight and applied promo code WINTER10. Stopped before checkout so you can sign in and pay.';
+      $('modalCard').innerHTML = '<b>JL 44 · DXB → HND</b> (Direct · 9h 25m)<br>Aisle seat read from <code>/memory/values.md</code><br>Total after <code>WINTER10</code>: <b>$284</b> (saved $34)';
+      $('btnModalPrimary').textContent = 'Let me handle it';
+      $('btnModalSecondary').textContent = 'Done';
+      $('btnModalPrimary').onclick = () => {
+        closeOverlays();
+        $('resumeChip').classList.add('on');
+        $('aiDot').classList.add('on');
+        toast('You have control · Tap Resume AI when ready');
+      };
+      $('btnModalSecondary').onclick = () => { closeOverlays(); toast('Session ended'); };
+    } else {
+      $('modalBadge').className = 'ctx-badge good';
+      $('modalBadge').textContent = 'Task complete';
+      $('modalElapsed').textContent = '4.1s · 4 cmds';
+      $('modalTitle').textContent = 'Found 2 direct flights under $350';
+      $('modalBody').textContent = 'Saved your comparison to /memory/notes/travel.md.';
+      $('modalCard').innerHTML = '1. <b>JL 44</b> — $318 ($284 w/ WINTER10) · 9h 25m<br>2. <b>EK 318</b> — $342 · 9h 35m';
+      $('btnModalPrimary').textContent = 'Done';
+      $('btnModalSecondary').textContent = 'Follow up';
+      $('btnModalPrimary').onclick = () => closeOverlays();
+      $('btnModalSecondary').onclick = () => { closeOverlays(); openComposer(); };
+    }
+  }
+
+  async function playWalkthrough() {
+    if (!aiEnabled) { aiEnabled = true; syncAiToggle(); }
+    showScreen('browser');
+    resetPage();
+    const token = ++runToken;
+    setAgentRunning(true);
+    try {
+      $('agentStatusText').textContent = 'Reading your preferences…';
+      $('agentSubText').textContent = 'cat /memory/values.md';
+      addCli('cat /memory/values.md', '- Prefer direct flights · aisle seat · yield before pay');
+      await wait(850, token);
+
+      $('agentStatusText').textContent = 'Inspecting page & screenshot…';
+      $('agentSubText').textContent = 'browser snap && browser screenshot';
+      $('shutterFlash').classList.remove('pop'); void $('shutterFlash').offsetWidth; $('shutterFlash').classList.add('pop');
+      addCli('browser snap && browser screenshot', '14 interactive elements (@e1..@e14) + 390x800 PNG');
+      await wait(800, token);
+
+      $('agentStatusText').textContent = 'Filtering direct flights…';
+      $('agentSubText').textContent = 'browser tap @e1';
+      await visualTap($('chipDirect'), token);
+      $('chipDirect').classList.add('on');
+      $('fl2').classList.add('dimmed');
+      addCli('browser tap @e1 # Direct only', 'Tapped (76, 174) · 1 layover flight hidden');
+      await wait(700, token);
+
+      $('agentStatusText').textContent = 'Adding aisle seat preference…';
+      $('agentSubText').textContent = 'browser type @e4 "Aisle seat"';
+      await visualTap($('seatNote'), token);
+      $('seatNote').classList.add('hl');
+      let typed = '';
+      for (const ch of 'Aisle seat') {
+        typed += ch;
+        $('seatNote').textContent = typed;
+        await wait(55, token);
+      }
+      $('seatNote').classList.remove('hl');
+      addCli('browser type @e4 "Aisle seat"', 'Typed into #seatNote');
+      await wait(550, token);
+
+      $('agentStatusText').textContent = 'Selecting cheapest direct (JL 44 · $318)…';
+      $('agentSubText').textContent = 'browser tap @e9';
+      $('webpage').scrollTop = 180;
+      await wait(350, token);
+      await visualTap($('fl3'), token);
+      $('fl3').classList.add('picked');
+      $('checkoutBox').classList.add('show');
+      $('webpage').scrollTop = 440;
+      addCli('browser tap @e9 # JL 44 $318', 'Opened checkout panel');
+      await wait(700, token);
+
+      $('agentStatusText').textContent = 'Applying promo code WINTER10…';
+      $('agentSubText').textContent = 'browser type @e12 "WINTER10" --submit';
+      await visualTap($('promoInput'), token);
+      $('promoInput').textContent = 'WINTER10';
+      $('promoBadge').classList.add('show');
+      addCli('browser type @e12 "WINTER10" --submit', 'Discount applied: $318 -> $284');
+      await wait(850, token);
+
+      $('agentStatusText').textContent = 'Saving note & yielding before payment…';
+      $('agentSubText').textContent = 'browser ask --title "Sign in…"';
+      addCli('browser ask --title "Sign in to complete payment"', 'Yielded control to user');
+      await wait(450, token);
+
+      setAgentRunning(false);
+      showModal('yield');
+    } catch (e) {
+      if (e !== 'aborted') console.error(e);
+    }
+  }
+
+  // Event wiring
+  document.querySelectorAll('#screenTabs button').forEach(b => {
+    b.onclick = () => showScreen(b.dataset.scr);
+  });
+  $('sBack').onclick = () => showScreen('browser');
+  $('mBack').onclick = () => showScreen('settings');
+  $('btnMenu').onclick = () => showScreen('settings');
+  $('rowExploreMem').onclick = () => { renderMemList(); showScreen('memory'); };
+  $('rowExportMem').onclick = () => toast('Exported bone-ai-memory.zip (4 files)');
+  $('btnShareFile').onclick = () => toast(`Shared ${selectedFile}`);
+  $('btnOpenMemoryFromSheet').onclick = () => { closeOverlays(); renderMemList(); showScreen('memory'); };
+
+  $('swAiEnabled').onclick = () => {
+    aiEnabled = !aiEnabled;
+    syncAiToggle();
+    toast(aiEnabled ? 'AI enabled · Dock updated' : 'AI disabled · QR button restored');
+  };
+  $('pToggleAi').onclick = () => {
+    aiEnabled = !aiEnabled;
+    syncAiToggle();
+    showScreen('browser');
+    toast(aiEnabled ? 'AI enabled on dock' : 'AI disabled · QR button shown');
+  };
+
+  $('btnSlot4').onclick = () => {
+    if (aiEnabled) openComposer();
+    else toast('Opened QR Code Scanner');
+  };
+
+  // Real long-press on "+" button (works in BOTH AI on and AI off!)
+  const openPlusMenu = () => {
+    showScreen('browser');
+    $('plusMenu').classList.add('open');
+  };
+  $('btnPlus').onpointerdown = () => {
+    plusTimer = setTimeout(() => { plusTimer = null; openPlusMenu(); }, 380);
+  };
+  $('btnPlus').onpointerup = () => {
+    if (plusTimer) { clearTimeout(plusTimer); plusTimer = null; toast('Opened new-tab search'); }
+  };
+  $('btnPlus').onpointerleave = () => { if (plusTimer) { clearTimeout(plusTimer); plusTimer = null; } };
+  $('btnPlus').oncontextmenu = e => { e.preventDefault(); openPlusMenu(); };
+  $('pLongPressPlus').onclick = () => openPlusMenu();
+  $('pmQr').onclick = () => { $('plusMenu').classList.remove('open'); toast('Opened QR Code Scanner (from + long-press)'); };
+  $('pmIncog').onclick = () => { $('plusMenu').classList.remove('open'); toast('Opened New Incognito Tab'); };
+
+  $('scrim').onclick = () => closeOverlays();
+  $('pOpenComposer').onclick = () => openComposer();
+  $('btnRunAgent').onclick = () => { closeOverlays(); playWalkthrough(); };
+  $('pPlayWalkthrough').onclick = () => playWalkthrough();
+  $('pShowDone').onclick = () => { showScreen('browser'); showModal('done'); };
+  $('pReset').onclick = () => { resetPage(); toast('Reset'); };
+
+  $('btnStopAgent').onclick = () => {
+    runToken++;
+    setAgentRunning(false);
+    toast('Stopped · You have control');
+  };
+  $('agentStatusToggle').onclick = () => {
+    cliOpen = !cliOpen;
+    $('cliDrawer').classList.toggle('open', cliOpen);
+  };
+  $('resumeChip').onclick = () => {
+    $('resumeChip').classList.remove('on');
+    $('aiDot').classList.remove('on');
+    showModal('done');
+  };
+  document.querySelectorAll('.preset').forEach(p => {
+    p.onclick = () => { $('composerInput').value = p.dataset.p; };
+  });
+
+  // Settings provider toggle
+  document.querySelectorAll('#providerSeg button').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#providerSeg button').forEach(b => b.classList.remove('on'));
+      btn.classList.add('on');
+      const isOc = btn.dataset.prov === 'opencode';
+      $('keyLabel').textContent = isOc ? 'OpenCode Go API Key' : 'OpenRouter API Key';
+      $('apiKeyInput').value = isOc ? 'sk-opencode-••••••••••••••••' : 'sk-or-v1-••••••••••••••••';
+    };
+  });
+  $('modelSelect').onchange = () => {
+    $('composerModelPill').textContent = $('modelSelect').value;
+  };
+  $('composerModelPill').onclick = () => { closeOverlays(); showScreen('settings'); };
+
+  syncAiToggle();
+  renderMemList();
+})();
+</script>
+</body>
+</html>

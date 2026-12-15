@@ -1,0 +1,12 @@
+{
+  "name": "bone-ai-evals",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "bun run run-evals.ts"
+  },
+  "dependencies": {
+    "just-bash": "^3.6.4",
+    "playwright-core": "^1.66.0"
+  }
+}

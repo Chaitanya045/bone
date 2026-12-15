@@ -5,12 +5,15 @@
 package org.chromium.bone;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.view.View;
 import android.widget.TextView;
 
 import org.chromium.base.Callback;
+import org.chromium.bone.ai.core.BoneAiPrefs;
+import org.chromium.bone.ai.ui.BoneAiController;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.R;
@@ -93,9 +96,11 @@ public final class BoneBrowser {
 
     private @Nullable BoneChromeView mChromeView;
     private @Nullable BoneSearchController mSearch;
+    private @Nullable BoneAiController mAi;
     private @Nullable BoneQrSheet mQrSheet;
     private @Nullable ListMenuHost mPillMenu;
     private @Nullable ListMenuHost mTabsMenu;
+    private @Nullable ListMenuHost mPlusMenu;
     private @Nullable GestureListenerManager mScrollManager;
     private boolean mSwitcherStatusDark;
 
@@ -196,6 +201,11 @@ public final class BoneBrowser {
                                 }
                                 if (mPillMenu != null) mPillMenu.dismiss();
                                 if (mTabsMenu != null) mTabsMenu.dismiss();
+                                if (mPlusMenu != null) mPlusMenu.dismiss();
+                                if (mAi != null) {
+                                    mAi.destroy();
+                                    mAi = null;
+                                }
                                 BoneBar.setColorListener(mToolbar, null);
                                 BoneBar.unregisterToolbar(mToolbar);
                                 BoneSwitcherLayout.setProgressListener(mLayouts, null);
@@ -271,11 +281,17 @@ public final class BoneBrowser {
                             }
 
                             @Override
+                            public boolean onPlusLongPress(View anchor) {
+                                return showPlusMenu(anchor);
+                            }
+
+                            @Override
                             public void onScan() {
-                                BoneQrScanner.show(
-                                        mActivity,
-                                        mActivity.getWindowAndroid(),
-                                        BoneBrowser.this::openScanned);
+                                if (BoneAiPrefs.isEnabled(mActivity) && mAi != null) {
+                                    mAi.openComposer();
+                                } else {
+                                    launchQrScanner();
+                                }
                             }
 
                             @Override
@@ -303,6 +319,28 @@ public final class BoneBrowser {
                 new BoneSearchController(
                         mActivity, mLayouts, mToolbar, controls, urlBar, mChromeView);
         mSearch.attach();
+
+        mAi =
+                new BoneAiController(
+                        mActivity,
+                        mChromeView,
+                        hidden -> {
+                            if (mChromeView != null) mChromeView.setAiActive(hidden);
+                        });
+        mChromeView.setAiEnabled(BoneAiPrefs.isEnabled(mActivity));
+        SharedPreferences.OnSharedPreferenceChangeListener aiPrefListener =
+                (prefs, key) -> {
+                    if (BoneAiPrefs.KEY_ENABLED.equals(key) && mChromeView != null) {
+                        mToolbar.post(
+                                () -> {
+                                    if (mChromeView != null) {
+                                        mChromeView.setAiEnabled(BoneAiPrefs.isEnabled(mActivity));
+                                    }
+                                });
+                    }
+                };
+        BoneAiPrefs.registerListener(mActivity, aiPrefListener);
+        mOnDestroy.add(() -> BoneAiPrefs.unregisterListener(mActivity, aiPrefListener));
 
         BoneBar.setColorListener(mToolbar, this::syncDockTheme);
         syncDockTheme();
@@ -941,6 +979,44 @@ public final class BoneBrowser {
         if (mPillMenu == null) mPillMenu = new ListMenuHost(chrome, null);
         mPillMenu.setDelegate(menuDelegate(menu, rect), /* overrideOnClickListener= */ false);
         mPillMenu.showMenu();
+    }
+
+    private void launchQrScanner() {
+        BoneQrScanner.show(mActivity, mActivity.getWindowAndroid(), BoneBrowser.this::openScanned);
+    }
+
+    private boolean showPlusMenu(View anchor) {
+        boolean incognitoEnabled = false;
+        if (mActivity.areTabModelsInitialized()) {
+            Profile profile = mActivity.getTabModelSelector().getModel(false).getProfile();
+            incognitoEnabled =
+                    profile != null && IncognitoUtils.isIncognitoModeEnabled(profile);
+        }
+        ModelList items = new ModelList();
+        items.add(
+                new ListItemBuilder()
+                        .withTitle("Scan QR code")
+                        .withStartIconDrawable(BoneDockView.makeScanMenuIcon(mActivity))
+                        .withClickListener(x -> launchQrScanner())
+                        .build());
+        items.add(
+                new ListItemBuilder()
+                        .withTitleRes(R.string.menu_new_incognito_tab)
+                        .withStartIconRes(R.drawable.ic_incognito)
+                        .withEnabled(incognitoEnabled)
+                        .withClickListener(
+                                x ->
+                                        mActivity.onOptionsItemSelected(
+                                                R.id.new_incognito_tab_menu_id, null))
+                        .build());
+        BasicListMenu menu =
+                BrowserUiListMenuUtils.getBasicListMenu(mActivity, items, BoneBrowser::runItem);
+        if (mPlusMenu == null) mPlusMenu = new ListMenuHost(anchor, null);
+        mPlusMenu.setDelegate(
+                menuDelegate(menu, MenuBuilderHelper.getRectProvider(anchor)),
+                /* overrideOnClickListener= */ false);
+        mPlusMenu.showMenu();
+        return true;
     }
 
     private boolean showTabsMenu(View anchor) {

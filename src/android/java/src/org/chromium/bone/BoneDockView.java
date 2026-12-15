@@ -56,6 +56,8 @@ final class BoneDockView extends LinearLayout {
 
         void onPlus();
 
+        boolean onPlusLongPress(View anchor);
+
         void onScan();
 
         void onMenu(View anchor);
@@ -121,6 +123,7 @@ final class BoneDockView extends LinearLayout {
         mTabsButton.setOnClickListener(v -> listener.onTabs());
         mTabsButton.setOnLongClickListener(v -> listener.onTabsLongPress(v));
         mPlusButton.setOnClickListener(v -> listener.onPlus());
+        mPlusButton.setOnLongClickListener(v -> listener.onPlusLongPress(v));
         mScanButton.setOnClickListener(v -> listener.onScan());
         mMenuButton.setOnClickListener(v -> listener.onMenu(v));
 
@@ -205,6 +208,16 @@ final class BoneDockView extends LinearLayout {
         }
     }
 
+    void setAiEnabled(boolean enabled) {
+        int mode = enabled ? DockIcon.AI : DockIcon.SCAN;
+        if (mScanIcon.setType(mode)) {
+            String label = enabled ? "AI Agent" : "Scan QR code";
+            mScanButton.setContentDescription(label);
+            mScanButton.setTooltipText(label);
+            mScanButton.invalidate();
+        }
+    }
+
     /**
      * Sets the monochrome frosted glass surface; icon contrast is always derived from the resolved
      * surface itself so light-on-light or dark-on-dark icons can never occur.
@@ -232,6 +245,18 @@ final class BoneDockView extends LinearLayout {
 
     View tabsAnchor() {
         return mTabsButton;
+    }
+
+    /** Creates a clean 24dp monochrome QR-scan icon for the + long-press menu. */
+    static Drawable makeScanMenuIcon(Context context) {
+        float dp = context.getResources().getDisplayMetrics().density;
+        DockIcon icon = new DockIcon(dp, DockIcon.SCAN);
+        boolean dark =
+                (context.getResources().getConfiguration().uiMode
+                                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        icon.setColor(dark ? LIGHT_ICON : DARK_ICON, dark);
+        return icon;
     }
 
     private void applyColors() {
@@ -288,9 +313,10 @@ final class BoneDockView extends LinearLayout {
         static final int PLUS = 1;
         static final int SCAN = 2;
         static final int MENU = 3;
+        static final int AI = 4;
 
         private final float mDp;
-        private final int mType;
+        private int mType;
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mRect = new RectF();
         private final Path mPath = new Path();
@@ -315,6 +341,13 @@ final class BoneDockView extends LinearLayout {
         boolean setNavState(int state) {
             if (mNavState == state) return false;
             mNavState = state;
+            invalidateSelf();
+            return true;
+        }
+
+        boolean setType(int type) {
+            if (mType == type) return false;
+            mType = type;
             invalidateSelf();
             return true;
         }
@@ -415,6 +448,25 @@ final class BoneDockView extends LinearLayout {
                 int beamAlpha = Math.round(((mColor >>> 24) & 0xFF) * mAlpha * 0.55f / 255f);
                 mPaint.setColor((beamAlpha << 24) | (mColor & 0x00FFFFFF));
                 c.drawLine(cx - 4.8f * d, cy, cx + 4.8f * d, cy, mPaint);
+            } else if (mType == AI) {
+                // Minimalist monochrome 4-point sparkle + subtle orbital dot matching Bone's 1.85dp grid.
+                mPaint.setStyle(Paint.Style.STROKE);
+                float r = 8.4f * d;
+                float k = 2.5f * d;
+                mPath.rewind();
+                mPath.moveTo(cx, cy - r);
+                mPath.lineTo(cx + k, cy - k);
+                mPath.lineTo(cx + r, cy);
+                mPath.lineTo(cx + k, cy + k);
+                mPath.lineTo(cx, cy + r);
+                mPath.lineTo(cx - k, cy + k);
+                mPath.lineTo(cx - r, cy);
+                mPath.lineTo(cx - k, cy - k);
+                mPath.close();
+                c.drawPath(mPath, mPaint);
+
+                mPaint.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx + 6.8f * d, cy - 6.8f * d, 1.35f * d, mPaint);
             } else if (mType == MENU) {
                 // Crisp 3-dot vertical ellipsis.
                 mPaint.setStyle(Paint.Style.FILL);

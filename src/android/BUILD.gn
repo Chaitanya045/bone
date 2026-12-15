@@ -24,9 +24,10 @@ android_library("base_module_java") {
     "//chrome/browser/preferences:java",
     "//components/cached_flags:java",
 
-    # Not Java: the ad-block filter lists asset. Rides along here because
-    # this target is already in every chrome_public APK's deps.
+    # Not Java: the ad-block filter lists asset and just-bash sandbox bundle.
+    # Ride along here because this target is already in every chrome_public APK's deps.
     "//bone/adblock/data:lists_assets",
+    "//bone/third_party/just_bash:just_bash_assets",
   ]
 }
 
