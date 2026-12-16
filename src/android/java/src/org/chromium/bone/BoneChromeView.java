@@ -695,7 +695,8 @@ final class BoneChromeView extends FrameLayout {
             updateDragVelocity(event.getY(), event.getEventTime());
             float dx = event.getX() - mDownCopy.getX();
             float dy = event.getY() - mDownCopy.getY();
-            if (dx * dx + dy * dy > mTouchSlop * mTouchSlop) {
+            float claimSlop = mTouchSlop * 0.65f;
+            if (dx * dx + dy * dy > claimSlop * claimSlop) {
                 boolean wasPlus = mTrackingPlusDown;
                 mTrackingPlusDown = false;
                 mTrackingDockDown = false;
@@ -716,7 +717,10 @@ final class BoneChromeView extends FrameLayout {
                     return true;
                 }
                 mTouchMode = TOUCH_DOCK_SWIPE;
-                if (mDockGestures != null) mDockGestures.onTouchEvent(mDownCopy);
+                if (mDockGestures != null) {
+                    mDockGestures.onTouchEvent(mDownCopy);
+                    mDockGestures.onTouchEvent(event);
+                }
                 return true;
             }
         }

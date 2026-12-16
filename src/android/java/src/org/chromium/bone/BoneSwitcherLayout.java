@@ -105,7 +105,7 @@ public class BoneSwitcherLayout extends Layout {
     static final int BACKGROUND = 0xFF0B0B0D;
     private static final float PROTO_WIDTH = 380f;
     private static final float SWITCH_TRAVEL = 300f;
-    private static final float DECK_DRAG_PITCH = 156f;
+    private static final float DECK_DRAG_PITCH = 192f;
 
     private static final int BUCKET_NORMAL = 0;
     private static final int BUCKET_PRIVATE = 1;
@@ -859,9 +859,8 @@ public class BoneSwitcherLayout extends Layout {
             for (int i = 0; i < regular.getCount(); i++) {
                 Tab tab = regular.getTabAt(i);
                 if (tab == null || tab.isClosing() || BoneBrowser.isEmptyState(tab)) continue;
-                // Arc semantics: live pinned tabs live in the bottom Pinned Dock, not cluttering
-                // the ephemeral deck.
-                if (BonePinStore.isPinnedTabId(tab.getId())) continue;
+                // Keep all open regular tabs (including live pinned tabs) in the deck so swiping
+                // up from any tab preserves 1:1 spatial continuity into the front card.
                 Card card = old.get(tab.getId());
                 mCards.add(card != null ? card : new Card(tab.getId(), false));
             }
@@ -901,21 +900,23 @@ public class BoneSwitcherLayout extends Layout {
         }
     }
 
-    private int countEphemeralRegularTabs() {
+    private int countRegularTabs() {
         TabModelSelector selector = mTabModelSelector;
         if (selector == null) return 0;
         TabModel regular = selector.getModel(/* incognito= */ false);
         int c = 0;
         for (int i = 0; i < regular.getCount(); i++) {
             Tab tab = regular.getTabAt(i);
-            if (tab != null
-                    && !tab.isClosing()
-                    && !BoneBrowser.isEmptyState(tab)
-                    && !BonePinStore.isPinnedTabId(tab.getId())) {
+            if (tab != null && !tab.isClosing() && !BoneBrowser.isEmptyState(tab)) {
                 c++;
             }
         }
         return c;
+    }
+
+    private int frontIndex() {
+        if (mCards.isEmpty()) return -1;
+        return Math.max(0, Math.min(mCards.size() - 1, Math.round(mPos.x)));
     }
 
     private int countPrivateTabs() {
@@ -1063,6 +1064,26 @@ public class BoneSwitcherLayout extends Layout {
         TabModelSelector selector = mTabModelSelector;
         Tab tab = selector != null ? selector.getTabById(card.tabId) : null;
         if (selector == null || tab == null) return;
+
+        // Arc semantics: flicking a live pinned card closed sleeps the tab while keeping its pin
+        // slot intact in the bottom Pinned Dock.
+        BonePinStore.Pin pin = card.incognito ? null : BonePinStore.findByTabId(card.tabId);
+        if (pin != null) {
+            mClosingTab = true;
+            try {
+                BonePinStore.closeLiveTabKeepPin(pin, selector);
+            } finally {
+                mClosingTab = false;
+            }
+            mPinsDirty = true;
+            BoneBrowser.showSnackbarFrom(
+                    selector,
+                    "Closed " + pin.shortLabel() + " · Pin kept",
+                    "Reopen",
+                    () -> openPinFromSwitcher(pin));
+            return;
+        }
+
         boolean allowUndo = true;
         if (emptyState) {
             allowUndo =
@@ -1440,10 +1461,8 @@ public class BoneSwitcherLayout extends Layout {
         if (open) {
             mOpenTabId = Tab.INVALID_TAB_ID;
             mSw.to(1, sv);
-        } else if (indexOfTab(mLiveTabId) < 0 && mOpenTabId == Tab.INVALID_TAB_ID) {
-            backToCurrentTab();
-        } else if (!mCards.isEmpty()) {
-            openCard(Math.round(mPos.x), sv);
+        } else if (!mCards.isEmpty() && mBucket != BUCKET_CLOSED) {
+            openCard(frontIndex(), sv);
         } else {
             backToCurrentTab();
         }
@@ -1733,32 +1752,63 @@ public class BoneSwitcherLayout extends Layout {
         barRow.setGravity(Gravity.CENTER_VERTICAL);
         barRow.setClipChildren(false);
 
-        final float dismissSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        final float barSlop = ViewConfiguration.get(context).getScaledTouchSlop() * 0.8f;
         LinearLayout segPill =
                 new LinearLayout(context) {
                     private float mDownX;
                     private float mDownY;
-                    private boolean mDraggingDown;
+                    private int mDragMode = MODE_NONE;
+                    private float mStartPos;
+                    private float mStartSw;
+                    private @Nullable VelocityTracker mTracker;
+
+                    private void resetBarDrag() {
+                        mDragMode = MODE_NONE;
+                        if (mTracker != null) {
+                            mTracker.recycle();
+                            mTracker = null;
+                        }
+                    }
 
                     @Override
                     public boolean onInterceptTouchEvent(MotionEvent e) {
                         int a = e.getActionMasked();
                         if (a == MotionEvent.ACTION_DOWN) {
+                            resetBarDrag();
                             mDownX = e.getRawX();
                             mDownY = e.getRawY();
-                            mDraggingDown = false;
                             return false;
                         }
-                        if (a == MotionEvent.ACTION_MOVE && !mDraggingDown) {
+                        if (a == MotionEvent.ACTION_MOVE && mDragMode == MODE_NONE) {
                             float dx = e.getRawX() - mDownX;
                             float dy = e.getRawY() - mDownY;
-                            if (dy > dismissSlop * 1.3f && dy > Math.abs(dx) * 1.2f) {
-                                mDraggingDown = true;
+                            if (Math.hypot(dx, dy) > barSlop) {
+                                if (Math.abs(dx) >= Math.abs(dy) * 0.9f
+                                        && mBucket != BUCKET_CLOSED
+                                        && !mCards.isEmpty()) {
+                                    mDragMode = MODE_TABS;
+                                    mBarMode = MODE_TABS;
+                                    mOpenTabId = Tab.INVALID_TAB_ID;
+                                    mStartPos = mPos.x;
+                                    mPos.set(mPos.x);
+                                } else if (dy > 0) {
+                                    mDragMode = MODE_SW;
+                                    mBarMode = MODE_SW;
+                                    int f = frontIndex();
+                                    if (f >= 0) mPos.to(f);
+                                    mStartSw = mSw.x;
+                                    mSw.set(mSw.x);
+                                } else {
+                                    return false;
+                                }
+                                mTracker = VelocityTracker.obtain();
+                                mTracker.addMovement(e);
+                                requestUpdate();
                                 return true;
                             }
                         }
                         if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                            mDraggingDown = false;
+                            resetBarDrag();
                         }
                         return false;
                     }
@@ -1767,28 +1817,80 @@ public class BoneSwitcherLayout extends Layout {
                     public boolean onTouchEvent(MotionEvent e) {
                         int a = e.getActionMasked();
                         if (a == MotionEvent.ACTION_DOWN) {
+                            resetBarDrag();
                             mDownX = e.getRawX();
                             mDownY = e.getRawY();
-                            mDraggingDown = false;
                             return true;
                         }
-                        if (a == MotionEvent.ACTION_MOVE && !mDraggingDown) {
+                        if (mTracker != null) mTracker.addMovement(e);
+                        if (a == MotionEvent.ACTION_MOVE) {
                             float dx = e.getRawX() - mDownX;
                             float dy = e.getRawY() - mDownY;
-                            if (dy > dismissSlop * 1.3f && dy > Math.abs(dx) * 1.2f) {
-                                mDraggingDown = true;
+                            if (mDragMode == MODE_NONE && Math.hypot(dx, dy) > barSlop) {
+                                if (Math.abs(dx) >= Math.abs(dy) * 0.9f
+                                        && mBucket != BUCKET_CLOSED
+                                        && !mCards.isEmpty()) {
+                                    mDragMode = MODE_TABS;
+                                    mBarMode = MODE_TABS;
+                                    mOpenTabId = Tab.INVALID_TAB_ID;
+                                    mStartPos = mPos.x;
+                                    mPos.set(mPos.x);
+                                } else if (dy > 0) {
+                                    mDragMode = MODE_SW;
+                                    mBarMode = MODE_SW;
+                                    int f = frontIndex();
+                                    if (f >= 0) mPos.to(f);
+                                    mStartSw = mSw.x;
+                                    mSw.set(mSw.x);
+                                }
+                                if (mDragMode != MODE_NONE && mTracker == null) {
+                                    mTracker = VelocityTracker.obtain();
+                                    mTracker.addMovement(e);
+                                }
+                            }
+                            if (mDragMode == MODE_TABS) {
+                                dragTabs(mStartPos, dx);
+                                requestUpdate();
+                                return true;
+                            } else if (mDragMode == MODE_SW) {
+                                mSw.set(
+                                        clamp(
+                                                mStartSw - dy / unit() / SWITCH_TRAVEL,
+                                                -0.04f,
+                                                1.04f));
+                                requestUpdate();
+                                return true;
                             }
                             return true;
                         }
-                        if (a == MotionEvent.ACTION_UP) {
-                            if (mDraggingDown) {
-                                mDraggingDown = false;
-                                backToCurrentTab();
+                        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                            float vx = 0f;
+                            float vy = 0f;
+                            if (mTracker != null) {
+                                mTracker.computeCurrentVelocity(1000);
+                                vx = mTracker.getXVelocity();
+                                vy = mTracker.getYVelocity();
+                            }
+                            int mode = mDragMode;
+                            mBarMode = MODE_NONE;
+                            resetBarDrag();
+                            if (mode == MODE_TABS) {
+                                releaseTabs(vx, mStartPos);
+                                requestUpdate();
+                                return true;
+                            } else if (mode == MODE_SW) {
+                                releaseSw(a == MotionEvent.ACTION_CANCEL ? 0f : vy);
+                                requestUpdate();
                                 return true;
                             }
                         }
-                        if (a == MotionEvent.ACTION_CANCEL) mDraggingDown = false;
                         return super.onTouchEvent(e);
+                    }
+
+                    @Override
+                    protected void onDetachedFromWindow() {
+                        super.onDetachedFromWindow();
+                        resetBarDrag();
                     }
                 };
         segPill.setClickable(true);
@@ -1982,7 +2084,7 @@ public class BoneSwitcherLayout extends Layout {
     }
 
     private void updateSegmentStyles() {
-        int normalCount = countEphemeralRegularTabs();
+        int normalCount = countRegularTabs();
         int privateCount = countPrivateTabs();
         int closedCount = mClosedTabs.size();
         if (mBucket == mLastSegBucket
@@ -2043,6 +2145,13 @@ public class BoneSwitcherLayout extends Layout {
     private void openPinFromSwitcher(BonePinStore.Pin pin) {
         TabModelSelector selector = mTabModelSelector;
         if (selector == null) return;
+        if (pin.isLive() && mBucket == BUCKET_NORMAL) {
+            int idx = indexOfTab(pin.liveTabId);
+            if (idx >= 0) {
+                openCard(idx, 0);
+                return;
+            }
+        }
         BonePinStore.openPin(pin, selector);
         mSw.set(0f);
         mManager.showLayout(LayoutType.BROWSING, /* animate= */ false);
@@ -2301,7 +2410,7 @@ public class BoneSwitcherLayout extends Layout {
                 mEmptyHint.setText(
                         mBucket == BUCKET_PRIVATE
                                 ? "No private tabs\nTap + to start a private search"
-                                : "No open ephemeral tabs\nTap a pin below or + to search");
+                                : "No open tabs\nTap a pin below or + to search");
                 mEmptyHint.setVisibility(View.VISIBLE);
                 mEmptyHint.setAlpha(uiAlpha);
             } else {
@@ -2350,7 +2459,11 @@ public class BoneSwitcherLayout extends Layout {
             }
             if (TextUtils.isEmpty(title)) title = domain;
         }
-        if (card.incognito) domain = domain.isEmpty() ? "Private" : "Private · " + domain;
+        if (card.incognito) {
+            domain = domain.isEmpty() ? "Private" : "Private · " + domain;
+        } else if (BonePinStore.isPinnedTabId(card.tabId)) {
+            domain = domain.isEmpty() ? "Pinned" : "Pinned · " + domain;
+        }
         if (!title.contentEquals(mFocusTitle.getText())) mFocusTitle.setText(title);
         if (!domain.contentEquals(mFocusDomain.getText())) mFocusDomain.setText(domain);
         mFocusDomain.setVisibility(domain.isEmpty() ? View.GONE : View.VISIBLE);
@@ -2412,7 +2525,7 @@ public class BoneSwitcherLayout extends Layout {
 
         @Override
         protected boolean onTouchEventInternal(MotionEvent e) {
-            if (!isActive() || isStartingToHide() || mBucket == BUCKET_CLOSED) {
+            if (!isActive() || mBucket == BUCKET_CLOSED) {
                 reset();
                 return true;
             }
@@ -2451,30 +2564,41 @@ public class BoneSwitcherLayout extends Layout {
                 mCaught = true;
                 mPos.set(mPos.x);
             }
+            if (!mSw.atRest()) {
+                mSw.set(mSw.x);
+            }
             requestUpdate();
         }
 
         private void decide(float dx, float dy) {
             mDecided = true;
-            boolean horizontal = Math.abs(dx) > Math.abs(dy);
-            if (horizontal) {
+            boolean horizontal = Math.abs(dx) >= Math.abs(dy) * 0.9f;
+            if (horizontal && !mCards.isEmpty()) {
                 mMode = MODE_TABS;
+                mOpenTabId = Tab.INVALID_TAB_ID;
                 mP0 = mPos.x;
                 mPos.set(mPos.x);
-            } else if (dy < 0 && (mSw.atRest() || (mSw.t >= 0.5f && mSw.x >= 0.35f))) {
                 if (!mSw.atRest()) mSw.to(1f);
-                int i = cardAt(mX0, mY0);
-                if (mCaught) mPos.to(Math.round(mPos.x));
-                if (i >= 0 && i < mCards.size() && !mCards.get(i).closing) {
+            } else if (dy < 0 && !mCards.isEmpty()) {
+                // Always lift/close the focused FRONT card — never grab a background card or drop
+                // the gesture into MODE_NONE.
+                if (!mSw.atRest()) mSw.to(1f);
+                int front = openableNear(frontIndex());
+                if (front >= 0 && front < mCards.size() && !mCards.get(front).closing) {
+                    mPos.to(front);
                     mMode = MODE_CLOSE;
-                    mCard = mCards.get(i);
+                    mCard = mCards.get(front);
                     mL0 = mCard.lift.x;
+                } else {
+                    mMode = MODE_SW;
+                    mS0 = mSw.x;
+                    mSw.set(mSw.x);
                 }
             } else {
-                if (dy > 0) {
-                    int i = cardAt(mX0, mY0);
-                    if (i >= 0 && i < mCards.size()) mPos.to(i);
-                }
+                // Dragging DOWN anywhere always zooms the focused FRONT card cleanly back into
+                // fullscreen — never changes mPos to a peeking background card mid-drag.
+                int front = frontIndex();
+                if (front >= 0) mPos.to(front);
                 mMode = MODE_SW;
                 mS0 = mSw.x;
                 mSw.set(mSw.x);
@@ -2485,10 +2609,11 @@ public class BoneSwitcherLayout extends Layout {
             if (!mDecided) {
                 float dx = x - mX0;
                 float dy = y - mY0;
-                if (Math.hypot(dx, dy) < mSlop) return;
+                if (Math.hypot(dx, dy) < mSlop * 0.7f) return;
                 decide(dx, dy);
-                mBx = x;
-                mBy = y;
+                // Anchor directly to touchdown so movement is 1:1 with zero post-slop jump.
+                mBx = mX0;
+                mBy = mY0;
             }
             float u = unit();
             switch (mMode) {
@@ -2496,7 +2621,7 @@ public class BoneSwitcherLayout extends Layout {
                     dragTabs(mP0, x - mBx);
                     break;
                 case MODE_SW:
-                    mSw.set(clamp(mS0 - (y - mBy) / u / SWITCH_TRAVEL, -0.06f, 1.08f));
+                    mSw.set(clamp(mS0 - (y - mBy) / u / SWITCH_TRAVEL, -0.04f, 1.06f));
                     break;
                 case MODE_CLOSE:
                     if (mCard != null) {
@@ -2532,9 +2657,18 @@ public class BoneSwitcherLayout extends Layout {
             if (!mDecided) {
                 if (caught) {
                     mPos.to(Math.round(mPos.x));
+                    if (!mSw.atRest()) mSw.to(mSw.x > 0.5f ? 1f : 0f);
                 } else if (!cancelled && !mCards.isEmpty()) {
+                    int front = frontIndex();
                     int hit = cardAt(x, y);
-                    if (hit >= 0) openCard(hit, 0);
+                    if (hit == front) {
+                        // Tapping the focused front card opens it immediately.
+                        openCard(front, 0);
+                    } else if (hit >= 0) {
+                        // Tapping a peeking background card brings it cleanly to the front first.
+                        mPos.to(hit);
+                        BoneHaptics.tick(hapticView());
+                    }
                 }
                 return;
             }

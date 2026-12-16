@@ -46,10 +46,15 @@ under `src/android/` and is registered in `src/android/chrome_java_sources.gni` 
     (`scaleX = scaleY * cos(ry_rad)`) plus a `cc::slim::SolidColorLayer` `dim` child for depth shading.
   - Non-clipping C¹ peel-out arc (`92u * sin(π|d|)^1.35`), dynamic anchor `lerp(-44u, +44u, u)`, strict back-to-front
     draw order, front-to-back hit-testing, and focused-card title below the front card.
-  - 3-bucket switcher chrome inside `mOverlay` (attached to `android.R.id.content`): `Tabs` (ephemeral regular tabs +
-    `BonePinDockView`), `Private` (incognito tabs, Violet `+`), `Closed` (scrollable list backed by
-    `RecentlyClosedBridge` with foreground restore via `openRecentlyClosedTab(..., NEW_FOREGROUND_TAB)`), plus 54dp
-    segmented bottom bar (with `onInterceptTouchEvent` swipe-down dismiss) and detached `+` (with swipe-up Scan QR).
+  - 3-bucket switcher chrome inside `mOverlay` (attached to `android.R.id.content`): `Tabs` (all open regular tabs —
+    including live pinned tabs for 1:1 swipe-up spatial continuity — plus `BonePinDockView`; flicking a live pinned card
+    closed still sleeps it and keeps the pin), `Private` (incognito tabs, Violet `+`), `Closed` (scrollable list backed
+    by `RecentlyClosedBridge` with immediate commit on tab switch and foreground restore via
+    `openRecentlyClosedTab(..., NEW_FOREGROUND_TAB)`), plus 54dp segmented bottom bar (1:1 sideways scroll & downward
+    zoom tracking) and detached `+` (with swipe-up Scan QR).
+  - Strict front-card authority: vertical gestures (drag down to zoom back, flick up to close) always operate solely on
+    the focused front card (`frontIndex()`), never hijacking or switching to peeking background cards mid-drag; tapping
+    a peeking background card brings it cleanly to the front, and tapping the front card opens it.
 - **`BoneSearchController.java` + `BoneSettings.java` + `BoneBrowser.java`**:
   - `BoneSearchController`: mounts compact `BonePinDockView` directly above `mControls` when Search is open with an
     empty non-incognito query; tracks `mControls` via `OnPreDrawListener` in 120Hz lockstep and pads
