@@ -33,11 +33,10 @@ class BoneSwitcherSceneLayer extends SceneLayer {
     }
 
     /**
-     * Places one card. Position and size are in px in the compositor's coordinates; {@code
-     * scale} shrinks the page ({@code width} x {@code height}, unscaled) about its top left
-     * corner, {@code radius} is the on-screen corner radius. Without {@code hasContent} the card
-     * shows only its colour: TabContentManager DCHECKs on a thumbnail of an id it was not told is
-     * visible.
+     * Places one card. Position and size are in px in the compositor's coordinates; {@code scaleX}
+     * and {@code scaleY} shrink the page ({@code width} x {@code height}, unscaled) about its top
+     * left corner (supporting 2D horizontal foreshortening for the fanned deck), {@code radius} is
+     * the on-screen corner radius, and {@code dimAlpha} darkens background cards in depth order.
      */
     void putCard(
             int tabId,
@@ -48,9 +47,11 @@ class BoneSwitcherSceneLayer extends SceneLayer {
             float y,
             float width,
             float height,
-            float scale,
+            float scaleX,
+            float scaleY,
             float radius,
-            float alpha) {
+            float alpha,
+            float dimAlpha) {
         BoneSwitcherSceneLayerJni.get()
                 .putCard(
                         mNativePtr,
@@ -62,9 +63,11 @@ class BoneSwitcherSceneLayer extends SceneLayer {
                         y,
                         width,
                         height,
-                        scale,
+                        scaleX,
+                        scaleY,
                         radius,
-                        alpha);
+                        alpha,
+                        dimAlpha);
     }
 
     void endFrame() {
@@ -104,9 +107,11 @@ class BoneSwitcherSceneLayer extends SceneLayer {
                 float y,
                 float width,
                 float height,
-                float scale,
+                float scaleX,
+                float scaleY,
                 float radius,
-                float alpha);
+                float alpha,
+                float dimAlpha);
 
         void endFrame(long nativeBoneSwitcherSceneLayer);
     }

@@ -4,6 +4,7 @@
 
 #include "bone/android/switcher/bone_switcher_scene_layer.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "cc/slim/layer.h"
@@ -60,10 +61,12 @@ void BoneSwitcherSceneLayer::PutCard(JNIEnv* env,
                                      float y,
                                      float width,
                                      float height,
-                                     float scale,
+                                     float scale_x,
+                                     float scale_y,
                                      float radius,
-                                     float alpha) {
-  if (!tab_content_manager_ || scale <= 0.f) {
+                                     float alpha,
+                                     float dim_alpha) {
+  if (!tab_content_manager_ || scale_x <= 0.f || scale_y <= 0.f) {
     return;
   }
   auto it = cards_.find(tab_id);
@@ -75,8 +78,11 @@ void BoneSwitcherSceneLayer::PutCard(JNIEnv* env,
     card.fill = cc::slim::SolidColorLayer::Create();
     card.fill->SetIsDrawable(true);
     card.content = android::ContentLayer::Create(tab_content_manager_);
+    card.dim = cc::slim::SolidColorLayer::Create();
+    card.dim->SetIsDrawable(true);
     card.clip->AddChild(card.fill);
     card.clip->AddChild(card.content->layer());
+    card.clip->AddChild(card.dim);
     it = cards_.emplace(tab_id, std::move(card)).first;
   }
   Card& card = it->second;
@@ -86,9 +92,11 @@ void BoneSwitcherSceneLayer::PutCard(JNIEnv* env,
                    static_cast<int>(height + 0.5f));
   card.clip->SetPosition(gfx::PointF(x, y));
   card.clip->SetBounds(bounds);
-  card.clip->SetTransform(gfx::Transform::MakeScale(scale));
+  // Strictly 2D scale (cc::slim::Layer::SetTransform CHECKs Is2dTransform()).
+  card.clip->SetTransform(gfx::Transform::MakeScale(scale_x, scale_y));
   // Corner radii are in layer space, before the scale.
-  card.clip->SetRoundedCorner(gfx::RoundedCornersF(radius / scale));
+  float min_scale = std::max(0.01f, std::min(scale_x, scale_y));
+  card.clip->SetRoundedCorner(gfx::RoundedCornersF(radius / min_scale));
   card.clip->SetOpacity(alpha);
 
   card.fill->SetBounds(bounds);
@@ -103,6 +111,13 @@ void BoneSwitcherSceneLayer::PutCard(JNIEnv* env,
         tab_id, /*can_use_thumbnail=*/true,
         can_use_live_layer ? tab_content_manager_->GetLiveLayer(tab_id)
                            : nullptr);
+  }
+
+  float clamped_dim = std::clamp(dim_alpha, 0.f, 0.85f);
+  card.dim->SetBounds(bounds);
+  card.dim->SetHideLayerAndSubtree(clamped_dim <= 0.001f);
+  if (clamped_dim > 0.001f) {
+    card.dim->SetBackgroundColor(SkColor4f{0.f, 0.f, 0.f, clamped_dim});
   }
 
   layer()->AddChild(card.clip);

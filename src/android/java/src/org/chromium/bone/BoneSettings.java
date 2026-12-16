@@ -4,6 +4,7 @@
 
 package org.chromium.bone;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.os.Bundle;
 import android.view.View;
@@ -55,6 +56,8 @@ public final class BoneSettings {
     private static final String MAIN = "org.chromium.chrome.browser.settings.MainSettings";
     private static final String PRIVACY =
             "org.chromium.chrome.browser.privacy.settings.PrivacySettings";
+    private static final String TABS =
+            "org.chromium.chrome.browser.tasks.tab_management.TabsSettings";
 
     /** Fragment class name to the preference keys Bone hides on it. */
     private static final Map<String, String[]> HIDDEN =
@@ -145,6 +148,8 @@ public final class BoneSettings {
                             new String[] {
                                 // Sync only.
                                 "auto_open_synced_tab_groups_switch",
+                                // Replaced by Bone's Settings-only Off/30d/60d/90d auto-close.
+                                "archive_settings_entrypoint",
                             }),
                     Map.entry(
                             "org.chromium.chrome.browser.appearance.settings"
@@ -174,6 +179,9 @@ public final class BoneSettings {
 
     /** Bone's key for "Improve search suggestions", moved from Google services to Privacy. */
     private static final String SEARCH_SUGGESTIONS = "bone_search_suggestions";
+
+    /** Bone's key for Settings-only "Auto-close inactive tabs" policy (Off / 30d / 60d / 90d). */
+    private static final String AUTO_CLOSE_TABS = "bone_auto_close_inactive_tabs";
 
     /** Whether Settings drops its help icons everywhere (SettingsMenuHelper). */
     public static boolean hidesHelp() {
@@ -247,6 +255,9 @@ public final class BoneSettings {
         if (PRIVACY.equals(name) && fragment instanceof ChromeBaseSettingsFragment settings) {
             addSearchSuggestions(settings);
         }
+        if (TABS.equals(name)) {
+            addAutoCloseTabs(page);
+        }
     }
 
     /**
@@ -279,6 +290,51 @@ public final class BoneSettings {
     }
 
     /**
+     * Settings-only inactive-tab auto-close policy (Off / 30 days / 60 days / 90 days; default
+     * 30 days). Pinned tabs never expire.
+     */
+    private static void addAutoCloseTabs(PreferenceFragmentCompat page) {
+        if (page.findPreference(AUTO_CLOSE_TABS) != null) return;
+        PreferenceGroup group = page.getPreferenceScreen();
+        if (group == null) return;
+        Context context = page.getPreferenceManager().getContext();
+        Preference row = new Preference(context);
+        row.setKey(AUTO_CLOSE_TABS);
+        row.setTitle("Auto-close inactive tabs");
+        row.setSummary(BonePinStore.autoCloseSummary(BonePinStore.getAutoCloseDays(context)));
+        row.setPersistent(false);
+        row.setOrder(0);
+        row.setOnPreferenceClickListener(
+                pref -> {
+                    int current = BonePinStore.getAutoCloseDays(context);
+                    int[] choices = BonePinStore.AUTO_CLOSE_CHOICES;
+                    String[] labels = new String[choices.length];
+                    int checked = 1; // default 30d
+                    for (int i = 0; i < choices.length; i++) {
+                        labels[i] = BonePinStore.autoCloseShortLabel(choices[i]);
+                        if (choices[i] == current) checked = i;
+                    }
+                    new AlertDialog.Builder(context)
+                            .setTitle("Auto-close inactive tabs")
+                            .setSingleChoiceItems(
+                                    labels,
+                                    checked,
+                                    (dialog, which) -> {
+                                        if (which >= 0 && which < choices.length) {
+                                            int days = choices[which];
+                                            BonePinStore.setAutoCloseDays(context, days);
+                                            row.setSummary(BonePinStore.autoCloseSummary(days));
+                                        }
+                                        dialog.dismiss();
+                                    })
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                    return true;
+                });
+        group.addPreference(row);
+    }
+
+    /**
      * Called in SettingsSearchCoordinator before the index is resolved: drops Bone's hidden rows
      * (and with a page's row, that page), and indexes the moved search-suggestions switch.
      */
@@ -291,5 +347,10 @@ public final class BoneSettings {
                 SEARCH_SUGGESTIONS,
                 R.string.improve_search_suggestions_title,
                 R.string.improve_search_suggestions_summary);
+        index.addEntryForKey(
+                TABS,
+                AUTO_CLOSE_TABS,
+                "Auto-close inactive tabs",
+                "Close stale unpinned tabs after 30, 60, or 90 days");
     }
 }

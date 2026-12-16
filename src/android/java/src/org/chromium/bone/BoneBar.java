@@ -38,7 +38,7 @@ public final class BoneBar {
     private BoneBar() {}
 
     /** Floating dock geometry in dp (shared with BoneDockView and BoneChromeView). */
-    public static final float PILL_DP = 60;
+    public static final float PILL_DP = 54;
     public static final float ROW_TOP_DP = 4;
     public static final float GESTURE_MARGIN_DP = 16;
 

@@ -50,9 +50,11 @@ class BoneSwitcherSceneLayer : public android::SceneLayer {
                float y,
                float width,
                float height,
-               float scale,
+               float scale_x,
+               float scale_y,
                float radius,
-               float alpha);
+               float alpha,
+               float dim_alpha);
   void EndFrame(JNIEnv* env);
 
   bool ShouldShowBackground() override;
@@ -68,6 +70,7 @@ class BoneSwitcherSceneLayer : public android::SceneLayer {
     scoped_refptr<cc::slim::Layer> clip;
     scoped_refptr<cc::slim::SolidColorLayer> fill;
     scoped_refptr<android::ContentLayer> content;
+    scoped_refptr<cc::slim::SolidColorLayer> dim;
     bool used = false;
   };
 

@@ -5,6 +5,7 @@
 package org.chromium.bone;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -13,39 +14,51 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 
 /**
- * Bone's standalone five-button monochrome frosted liquid-glass bottom dock:
- * Reload/Stop/Forward · Tab Count · "+" (new-tab search) · QR Scan · Menu.
+ * Bone v3's Unified 54dp Floating Glass Dock:
+ * {@code [ Tabs | • Domain | Reload/Fwd | ••• ]} + detached 54dp Vermilion {@code +} circle
+ * (Violet in Private mode).
  *
- * <p>Drawn as a plain native Android ViewGroup inside {@link BoneChromeView} over full-bleed
- * edge-to-edge web content. Every icon uses uniform 1.85dp rounded-stroke vector geometry on a
- * clean 24dp optical grid, with zero loud accent colours clashing against websites.
+ * <p>Replaces v2's two-tier stacked URL-pill-above-dock layout, reclaiming ~46dp of vertical
+ * viewport while keeping every daily control inside one thumb arc. Swiping up on {@code +}
+ * triggers the zero-delay Scan QR bubble in {@link BoneChromeView}.
  */
 @NullMarked
 final class BoneDockView extends LinearLayout {
-    private static final float BUTTON_DP = 60f;
-    private static final int GLASS_ALPHA = 0xCE;
-    static final int LIGHT_GLASS = (GLASS_ALPHA << 24) | 0x00F6F6F9;
-    static final int DARK_GLASS = (GLASS_ALPHA << 24) | 0x0016161A;
-    private static final int SWITCHER_PILL = 0xE618181D;
-    private static final int LIGHT_ICON = 0xFFF4F4F6;
-    private static final int DARK_ICON = 0xFF18181B;
+    static final int GLASS_ALPHA = 0xD8;
+    static final int LIGHT_GLASS = (GLASS_ALPHA << 24) | 0x00F8F8FC;
+    static final int DARK_GLASS = (GLASS_ALPHA << 24) | 0x0018181E;
+    static final int PRIVATE_GLASS = (0xE0 << 24) | 0x001E162C;
+
+    static final int ACCENT_BONE = 0xFFE8612D;
+    static final int ACCENT_PRIVATE = 0xFF8B5CF6;
+
+    private static final int LIGHT_ICON = 0xFFF5F5F8;
+    private static final int DARK_ICON = 0xFF141418;
+    private static final int SHIELD_ON_DOT = 0xFF22C55E;
+    private static final int SHIELD_OFF_DOT = 0xFFF59E0B;
+    private static final int WARNING_COLOR = 0xFFFBBF24;
+    private static final int DANGER_COLOR = 0xFFEF4444;
 
     interface Listener {
         void onNav();
@@ -59,44 +72,74 @@ final class BoneDockView extends LinearLayout {
         void onScan();
 
         void onMenu(View anchor);
+
+        void onDomainTap();
+
+        boolean onDomainLongPress(View anchor);
     }
 
     private final float mDp;
+    private final GlassPillLayout mGlassPill;
     private final GradientDrawable mPillBase = new GradientDrawable();
     private final GradientDrawable mPillSheen =
             new GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] {0x38FFFFFF, Color.TRANSPARENT});
-    private final ImageButton mNavButton;
-    private final ImageButton mTabsButton;
-    private final ImageButton mPlusButton;
-    private final ImageButton mScanButton;
-    private final ImageButton mMenuButton;
+                    new int[] {0x40FFFFFF, Color.TRANSPARENT});
+    private final GradientDrawable mPlusBg = new GradientDrawable();
 
-    private final DockIcon mNavIcon;
+    private final ImageButton mTabsButton;
+    private final LinearLayout mDomainSlot;
+    private final View mShieldDot;
+    private final ImageView mPinBadge;
+    private final TextView mDomainText;
+    private final ImageButton mNavButton;
+    private final ImageButton mMenuButton;
+    private final ImageButton mPlusButton;
+
     private final TabsIcon mTabsIcon;
-    private final DockIcon mPlusIcon;
-    private final DockIcon mScanIcon;
+    private final DockIcon mNavIcon;
     private final DockIcon mMenuIcon;
+    private final DockIcon mPlusIcon;
+    private final PinGlyph mPinGlyph;
 
     private int mBasePillColor = LIGHT_GLASS;
     private int mBaseIconColor = DARK_ICON;
-    private float mSwitcherBlend;
+    private boolean mIncognito;
+    private boolean mAdShieldOn = true;
+    private boolean mPinned;
+    private boolean mHasPage;
+    private int mSecurity = BoneChromeView.SECURITY_OK;
+    private String mDomain = "";
     private int mCurrentIconColor = DARK_ICON;
     private boolean mCurrentDarkPill;
+
+    // Integrated loading progress line drawn along the bottom of mGlassPill.
+    private float mLoadProgress;
+    private float mLoadAlpha;
 
     BoneDockView(Context context, Listener listener) {
         super(context);
         mDp = context.getResources().getDisplayMetrics().density;
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setClickable(true);
+        setClipChildren(false);
+        setClipToPadding(false);
+
+        int heightPx = Math.round(BoneBar.PILL_DP * mDp);
+        int gapPx = Math.round(8 * mDp);
+
+        // Main frosted glass pill: [ Tabs | • Domain | Reload/Fwd | ••• ].
+        mGlassPill = new GlassPillLayout(context);
+        mGlassPill.setOrientation(HORIZONTAL);
+        mGlassPill.setGravity(Gravity.CENTER_VERTICAL);
+        mGlassPill.setClickable(true);
+        mGlassPill.setPadding(Math.round(4 * mDp), 0, Math.round(4 * mDp), 0);
 
         mPillBase.setCornerRadius(100 * mDp);
         mPillSheen.setCornerRadius(100 * mDp);
-        setBackground(new LayerDrawable(new GradientDrawable[] {mPillBase, mPillSheen}));
-        setElevation(10f * mDp);
-        setOutlineProvider(
+        mGlassPill.setBackground(new LayerDrawable(new GradientDrawable[] {mPillBase, mPillSheen}));
+        mGlassPill.setElevation(10f * mDp);
+        mGlassPill.setOutlineProvider(
                 new ViewOutlineProvider() {
                     @Override
                     public void getOutline(View view, Outline outline) {
@@ -105,48 +148,101 @@ final class BoneDockView extends LinearLayout {
                     }
                 });
 
-        mNavIcon = new DockIcon(mDp, DockIcon.NAV);
         mTabsIcon = new TabsIcon(mDp);
-        mPlusIcon = new DockIcon(mDp, DockIcon.PLUS);
-        mScanIcon = new DockIcon(mDp, DockIcon.SCAN);
+        mNavIcon = new DockIcon(mDp, DockIcon.NAV);
         mMenuIcon = new DockIcon(mDp, DockIcon.MENU);
+        mPlusIcon = new DockIcon(mDp, DockIcon.PLUS);
+        mPinGlyph = new PinGlyph(mDp);
 
-        mNavButton = makeButton(context, mNavIcon, "Reload");
-        mTabsButton = makeButton(context, mTabsIcon, "Tabs");
-        mPlusButton = makeButton(context, mPlusIcon, "Search in a new tab");
-        mScanButton = makeButton(context, mScanIcon, "Scan QR code");
-        mMenuButton = makeButton(context, mMenuIcon, "More options");
+        int btnW = Math.round(42 * mDp);
+        mTabsButton = makeIconButton(context, mTabsIcon, "Tabs", btnW);
+        mNavButton = makeIconButton(context, mNavIcon, "Reload", btnW);
+        mMenuButton = makeIconButton(context, mMenuIcon, "Control Center", btnW);
 
-        mNavButton.setOnClickListener(v -> listener.onNav());
         mTabsButton.setOnClickListener(v -> listener.onTabs());
         mTabsButton.setOnLongClickListener(v -> listener.onTabsLongPress(v));
-        mPlusButton.setOnClickListener(v -> listener.onPlus());
-        mScanButton.setOnClickListener(v -> listener.onScan());
+        mNavButton.setOnClickListener(v -> listener.onNav());
         mMenuButton.setOnClickListener(v -> listener.onMenu(v));
 
-        addSpacer(context, 0.5f);
-        addView(mNavButton);
-        addSpacer(context, 1f);
-        addView(mTabsButton);
-        addSpacer(context, 1f);
-        addView(mPlusButton);
-        addSpacer(context, 1f);
-        addView(mScanButton);
-        addSpacer(context, 1f);
-        addView(mMenuButton);
-        addSpacer(context, 0.5f);
+        // Center domain capsule slot.
+        mDomainSlot = new LinearLayout(context);
+        mDomainSlot.setOrientation(HORIZONTAL);
+        mDomainSlot.setGravity(Gravity.CENTER);
+        mDomainSlot.setPadding(Math.round(4 * mDp), 0, Math.round(4 * mDp), 0);
+        mDomainSlot.setClickable(true);
+        mDomainSlot.setContentDescription("Search or enter address");
+        TypedArray ta =
+                context.obtainStyledAttributes(
+                        new int[] {android.R.attr.selectableItemBackgroundBorderless});
+        mDomainSlot.setBackground(ta.getDrawable(0));
+        ta.recycle();
+        mDomainSlot.setOnClickListener(v -> listener.onDomainTap());
+        mDomainSlot.setOnLongClickListener(v -> listener.onDomainLongPress(mGlassPill));
+
+        mShieldDot = new View(context);
+        int dotSize = Math.round(6 * mDp);
+        LayoutParams dotLp = new LayoutParams(dotSize, dotSize);
+        dotLp.setMarginEnd(Math.round(6 * mDp));
+        mDomainSlot.addView(mShieldDot, dotLp);
+
+        mPinBadge = new ImageView(context);
+        mPinBadge.setImageDrawable(mPinGlyph);
+        mPinBadge.setVisibility(View.GONE);
+        int pinSize = Math.round(12 * mDp);
+        LayoutParams pinLp = new LayoutParams(pinSize, pinSize);
+        pinLp.setMarginEnd(Math.round(5 * mDp));
+        mDomainSlot.addView(mPinBadge, pinLp);
+
+        mDomainText = new TextView(context);
+        mDomainText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        mDomainText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        mDomainText.setSingleLine(true);
+        mDomainText.setEllipsize(TextUtils.TruncateAt.START);
+        mDomainText.setGravity(Gravity.CENTER);
+        mDomainSlot.addView(mDomainText, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+
+        mGlassPill.addView(mTabsButton);
+        mGlassPill.addView(mDomainSlot, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
+        mGlassPill.addView(mNavButton);
+        mGlassPill.addView(mMenuButton);
+
+        LayoutParams glassLp = new LayoutParams(0, heightPx, 1f);
+        glassLp.setMarginEnd(gapPx);
+        addView(mGlassPill, glassLp);
+
+        // Detached 54dp Vermilion / Violet "+" circle button (tap = New Tab Search, swipe up = Scan QR).
+        mPlusButton = new ImageButton(context);
+        mPlusButton.setImageDrawable(mPlusIcon);
+        mPlusButton.setScaleType(ImageView.ScaleType.CENTER);
+        mPlusButton.setContentDescription("New tab · Swipe up to scan QR");
+        mPlusButton.setTooltipText("New tab · Swipe up to scan QR");
+        mPlusButton.setPadding(0, 0, 0, 0);
+        mPlusBg.setShape(GradientDrawable.OVAL);
+        mPlusBg.setColor(ACCENT_BONE);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.OVAL);
+        mask.setColor(Color.WHITE);
+        mPlusButton.setBackground(
+                new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), mPlusBg, mask));
+        mPlusButton.setElevation(10f * mDp);
+        mPlusButton.setOutlineProvider(
+                new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                    }
+                });
+        mPlusButton.setOnClickListener(v -> listener.onPlus());
+        mPlusIcon.setColor(Color.WHITE);
+
+        addView(mPlusButton, new LayoutParams(heightPx, heightPx));
 
         applyColors();
+        syncDomainUi();
     }
 
-    private void addSpacer(Context context, float weight) {
-        View spacer = new View(context);
-        spacer.setLayoutParams(new LayoutParams(0, 1, weight));
-        spacer.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        addView(spacer);
-    }
-
-    private ImageButton makeButton(Context context, Drawable icon, String description) {
+    private ImageButton makeIconButton(
+            Context context, Drawable icon, String description, int widthPx) {
         ImageButton button = new ImageButton(context);
         button.setImageDrawable(icon);
         button.setScaleType(ImageView.ScaleType.CENTER);
@@ -158,29 +254,8 @@ final class BoneDockView extends LinearLayout {
                         new int[] {android.R.attr.selectableItemBackgroundBorderless});
         button.setBackground(ta.getDrawable(0));
         ta.recycle();
-        button.setLayoutParams(
-                new LayoutParams(Math.round(BUTTON_DP * mDp), LayoutParams.MATCH_PARENT));
+        button.setLayoutParams(new LayoutParams(widthPx, LayoutParams.MATCH_PARENT));
         return button;
-    }
-
-    @Override
-    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int available = MeasureSpec.getSize(widthMeasureSpec);
-        if (available > 0) {
-            int maxButton = Math.round(BUTTON_DP * mDp);
-            int buttonW = Math.min(maxButton, available / 5);
-            updateButtonWidth(mNavButton, buttonW);
-            updateButtonWidth(mTabsButton, buttonW);
-            updateButtonWidth(mPlusButton, buttonW);
-            updateButtonWidth(mScanButton, buttonW);
-            updateButtonWidth(mMenuButton, buttonW);
-        }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-    }
-
-    private static void updateButtonWidth(View button, int width) {
-        ViewGroup.LayoutParams lp = button.getLayoutParams();
-        if (lp != null && lp.width != width) lp.width = width;
     }
 
     void setNavState(int state, boolean enabled) {
@@ -205,25 +280,61 @@ final class BoneDockView extends LinearLayout {
         }
     }
 
-    /**
-     * Sets the monochrome frosted glass surface; icon contrast is always derived from the resolved
-     * surface itself so light-on-light or dark-on-dark icons can never occur.
-     */
-    void setThemeColors(int pillColor) {
-        int glass = (GLASS_ALPHA << 24) | (pillColor & 0x00FFFFFF);
+    void setDomainState(
+            String label, boolean hasPage, int security, boolean adShieldOn, boolean pinned) {
+        if (label.equals(mDomain)
+                && hasPage == mHasPage
+                && security == mSecurity
+                && adShieldOn == mAdShieldOn
+                && pinned == mPinned) {
+            return;
+        }
+        mDomain = label;
+        mHasPage = hasPage;
+        mSecurity = security;
+        mAdShieldOn = adShieldOn;
+        mPinned = pinned;
+        syncDomainUi();
+    }
+
+    void setLoadProgress(float progress, float alpha) {
+        if (Math.abs(progress - mLoadProgress) < 0.002f && Math.abs(alpha - mLoadAlpha) < 0.002f) {
+            return;
+        }
+        mLoadProgress = progress;
+        mLoadAlpha = alpha;
+        mGlassPill.invalidate();
+    }
+
+    void setThemeColors(int pillColor, boolean incognito) {
+        int glass = incognito ? PRIVATE_GLASS : ((GLASS_ALPHA << 24) | (pillColor & 0x00FFFFFF));
         int iconColor = isDark(glass) ? LIGHT_ICON : DARK_ICON;
-        if (mBasePillColor == glass && mBaseIconColor == iconColor) return;
+        if (mBasePillColor == glass && mBaseIconColor == iconColor && mIncognito == incognito) {
+            return;
+        }
         mBasePillColor = glass;
         mBaseIconColor = iconColor;
+        mIncognito = incognito;
         applyColors();
     }
 
-    /** Smoothly blends dock styling toward the dark card switcher (0 = page, 1 = switcher). */
-    void setSwitcherBlend(float sw) {
-        float clamped = Math.max(0f, Math.min(1f, sw));
-        if (Math.abs(clamped - mSwitcherBlend) < 0.002f) return;
-        mSwitcherBlend = clamped;
-        applyColors();
+    /** Returns true if (x, y) in this view's parent coordinates lands on the detached "+" circle. */
+    boolean isPointOnPlusInParent(float parentX, float parentY) {
+        if (getVisibility() != View.VISIBLE || getAlpha() < 0.3f) return false;
+        float lx = parentX - getLeft() - getTranslationX();
+        float ly = parentY - getTop() - getTranslationY();
+        float slop = 6 * mDp;
+        return lx >= mPlusButton.getLeft() - slop
+                && lx <= mPlusButton.getRight() + slop
+                && ly >= mPlusButton.getTop() - slop
+                && ly <= mPlusButton.getBottom() + slop;
+    }
+
+    Rect glassPillRectOnScreen() {
+        int[] loc = new int[2];
+        mGlassPill.getLocationOnScreen(loc);
+        return new Rect(
+                loc[0], loc[1], loc[0] + mGlassPill.getWidth(), loc[1] + mGlassPill.getHeight());
     }
 
     View menuAnchor() {
@@ -234,30 +345,54 @@ final class BoneDockView extends LinearLayout {
         return mTabsButton;
     }
 
+    private void syncDomainUi() {
+        boolean showEmpty = !mHasPage || mDomain.isEmpty();
+        mDomainText.setText(showEmpty ? "Search" : mDomain);
+        mDomainText.setAlpha(showEmpty ? 0.56f : 1f);
+        boolean isHost = !showEmpty && mDomain.indexOf(' ') < 0 && mDomain.indexOf('/') < 0;
+        mDomainText.setEllipsize(isHost ? TextUtils.TruncateAt.START : TextUtils.TruncateAt.END);
+
+        if (showEmpty) {
+            mShieldDot.setVisibility(View.GONE);
+            mPinBadge.setVisibility(View.GONE);
+        } else {
+            mShieldDot.setVisibility(View.VISIBLE);
+            GradientDrawable dot = new GradientDrawable();
+            dot.setShape(GradientDrawable.OVAL);
+            int dotColor =
+                    mSecurity == BoneChromeView.SECURITY_DANGEROUS
+                            ? DANGER_COLOR
+                            : mSecurity == BoneChromeView.SECURITY_WARNING
+                                    ? WARNING_COLOR
+                                    : (mAdShieldOn ? SHIELD_ON_DOT : SHIELD_OFF_DOT);
+            dot.setColor(dotColor);
+            mShieldDot.setBackground(dot);
+            mPinBadge.setVisibility(mPinned ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void applyColors() {
-        int pill = lerpColor(mBasePillColor, SWITCHER_PILL, mSwitcherBlend);
-        int icon = lerpColor(mBaseIconColor, LIGHT_ICON, mSwitcherBlend);
+        int pill = mBasePillColor;
+        int icon = mBaseIconColor;
         boolean darkPill = isDark(pill);
 
         mPillBase.setColor(pill);
         mPillBase.setStroke(
-                Math.max(1, Math.round(1f * mDp)),
-                darkPill ? 0x2CFFFFFF : 0x20000000);
+                Math.max(1, Math.round(0.85f * mDp)),
+                mIncognito ? 0x48A78BFA : (darkPill ? 0x24FFFFFF : 0x1A000000));
         mPillSheen.setColors(
-                new int[] {darkPill ? 0x1CFFFFFF : 0x48FFFFFF, Color.TRANSPARENT});
+                new int[] {darkPill ? 0x20FFFFFF : 0x52FFFFFF, Color.TRANSPARENT});
+        mPlusBg.setColor(mIncognito ? ACCENT_PRIVATE : ACCENT_BONE);
 
         if (icon != mCurrentIconColor || darkPill != mCurrentDarkPill) {
             mCurrentIconColor = icon;
             mCurrentDarkPill = darkPill;
-            mNavIcon.setColor(icon, darkPill);
             mTabsIcon.setColor(icon);
-            mPlusIcon.setColor(icon, darkPill);
-            mScanIcon.setColor(icon, darkPill);
-            mMenuIcon.setColor(icon, darkPill);
-            mNavButton.invalidate();
+            mNavIcon.setColor(icon);
+            mMenuIcon.setColor(icon);
+            mDomainText.setTextColor(icon);
             mTabsButton.invalidate();
-            mPlusButton.invalidate();
-            mScanButton.invalidate();
+            mNavButton.invalidate();
             mMenuButton.invalidate();
         }
         invalidate();
@@ -269,25 +404,97 @@ final class BoneDockView extends LinearLayout {
         return lum < 128.0;
     }
 
-    static int lerpColor(int a, int b, float t) {
-        int aa = (a >>> 24) & 0xFF, ba = (b >>> 24) & 0xFF;
-        int ar = (a >>> 16) & 0xFF, br = (b >>> 16) & 0xFF;
-        int ag = (a >>> 8) & 0xFF, bg = (b >>> 8) & 0xFF;
-        int ab = a & 0xFF, bb = b & 0xFF;
-        return ((Math.round(aa + (ba - aa) * t) & 0xFF) << 24)
-                | ((Math.round(ar + (br - ar) * t) & 0xFF) << 16)
-                | ((Math.round(ag + (bg - ag) * t) & 0xFF) << 8)
-                | (Math.round(ab + (bb - ab) * t) & 0xFF);
+    // ---------------------------------------------------------------------------------------
+    // Glass pill container that draws the integrated bottom loading bar.
+
+    private final class GlassPillLayout extends LinearLayout {
+        private final Paint mProgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path mClipPath = new Path();
+        private final RectF mBounds = new RectF();
+
+        GlassPillLayout(Context context) {
+            super(context);
+            setWillNotDraw(false);
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            if (mLoadAlpha <= 0.01f) return;
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            canvas.save();
+            mBounds.set(0, 0, w, h);
+            mClipPath.rewind();
+            mClipPath.addRoundRect(mBounds, h / 2f, h / 2f, Path.Direction.CW);
+            canvas.clipPath(mClipPath);
+
+            float pad = 16 * mDp;
+            float trackW = Math.max(0f, w - 2 * pad);
+            float fillW = trackW * Math.max(0.06f, Math.min(1f, mLoadProgress));
+            float barH = Math.max(2f, 2.2f * mDp);
+            mProgPaint.setStyle(Paint.Style.FILL);
+            mProgPaint.setColor(mIncognito ? ACCENT_PRIVATE : ACCENT_BONE);
+            mProgPaint.setAlpha(Math.round(235 * mLoadAlpha));
+            canvas.drawRoundRect(
+                    pad, h - barH - 1.5f * mDp, pad + fillW, h - 1.5f * mDp, barH / 2f, barH / 2f,
+                    mProgPaint);
+            canvas.restore();
+        }
     }
 
     // ---------------------------------------------------------------------------------------
-    // Minimalist rounded-stroke vector drawables (uniform 1.85dp optical grid).
+    // Uniform 1.85dp vector drawables.
+
+    private static final class PinGlyph extends Drawable {
+        private final float mDp;
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path mPath = new Path();
+
+        PinGlyph(float dp) {
+            mDp = dp;
+            mPaint.setColor(ACCENT_BONE);
+            mPaint.setStyle(Paint.Style.FILL);
+        }
+
+        @Override
+        public void draw(Canvas c) {
+            float cx = getBounds().exactCenterX();
+            float cy = getBounds().exactCenterY();
+            float d = mDp;
+            mPath.rewind();
+            mPath.moveTo(cx - 2.6f * d, cy - 4.6f * d);
+            mPath.lineTo(cx + 2.6f * d, cy - 4.6f * d);
+            mPath.lineTo(cx + 1.8f * d, cy - 1.0f * d);
+            mPath.lineTo(cx + 3.8f * d, cy + 1.5f * d);
+            mPath.lineTo(cx + 0.8f * d, cy + 1.5f * d);
+            mPath.lineTo(cx, cy + 5.2f * d);
+            mPath.lineTo(cx - 0.8f * d, cy + 1.5f * d);
+            mPath.lineTo(cx - 3.8f * d, cy + 1.5f * d);
+            mPath.lineTo(cx - 1.8f * d, cy - 1.0f * d);
+            mPath.close();
+            c.drawPath(mPath, mPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter filter) {}
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
 
     private static final class DockIcon extends Drawable {
         static final int NAV = 0;
         static final int PLUS = 1;
-        static final int SCAN = 2;
-        static final int MENU = 3;
+        static final int MENU = 2;
 
         private final float mDp;
         private final int mType;
@@ -295,7 +502,6 @@ final class BoneDockView extends LinearLayout {
         private final RectF mRect = new RectF();
         private final Path mPath = new Path();
         private int mColor = DARK_ICON;
-        private boolean mDarkPill;
         private int mAlpha = 255;
         private int mNavState = BoneBar.NAV_RELOAD;
 
@@ -306,9 +512,8 @@ final class BoneDockView extends LinearLayout {
             mPaint.setStrokeJoin(Paint.Join.ROUND);
         }
 
-        void setColor(int color, boolean darkPill) {
+        void setColor(int color) {
             mColor = color;
-            mDarkPill = darkPill;
             invalidateSelf();
         }
 
@@ -321,12 +526,12 @@ final class BoneDockView extends LinearLayout {
 
         @Override
         public int getIntrinsicWidth() {
-            return Math.round((mType == PLUS ? 46 : 24) * mDp);
+            return Math.round(24 * mDp);
         }
 
         @Override
         public int getIntrinsicHeight() {
-            return Math.round((mType == PLUS ? 38 : 24) * mDp);
+            return Math.round(24 * mDp);
         }
 
         private int withAlpha(int color) {
@@ -340,100 +545,57 @@ final class BoneDockView extends LinearLayout {
             float cx = getBounds().exactCenterX();
             float cy = getBounds().exactCenterY();
             float d = mDp;
-            float stroke = 1.85f * d;
+            mPaint.setColor(withAlpha(mColor));
 
             if (mType == PLUS) {
-                // Subtle monochrome frosted capsule anchoring the centre "+" without bright colour.
-                float hw = 23f * d;
-                float hh = 19f * d;
-                mRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
-                mPaint.setStyle(Paint.Style.FILL);
-                mPaint.setColor(withAlpha(mDarkPill ? 0x1EFFFFFF : 0x12000000));
-                c.drawRoundRect(mRect, hh, hh, mPaint);
-
                 mPaint.setStyle(Paint.Style.STROKE);
-                mPaint.setStrokeWidth(Math.max(1f, 0.85f * d));
-                mPaint.setColor(withAlpha(mDarkPill ? 0x28FFFFFF : 0x16000000));
-                c.drawRoundRect(mRect, hh, hh, mPaint);
-
-                mPaint.setStrokeWidth(2.0f * d);
-                mPaint.setColor(withAlpha(mColor));
-                float arm = 6.5f * d;
+                mPaint.setStrokeWidth(2.1f * d);
+                float arm = 7.4f * d;
                 c.drawLine(cx - arm, cy, cx + arm, cy, mPaint);
                 c.drawLine(cx, cy - arm, cx, cy + arm, mPaint);
                 return;
             }
 
-            mPaint.setColor(withAlpha(mColor));
-            mPaint.setStrokeWidth(stroke);
-
-            if (mType == NAV) {
-                mPaint.setStyle(Paint.Style.STROKE);
-                if (mNavState == BoneBar.NAV_STOP) {
-                    float a = 5.8f * d;
-                    c.drawLine(cx - a, cy - a, cx + a, cy + a, mPaint);
-                    c.drawLine(cx + a, cy - a, cx - a, cy + a, mPaint);
-                } else if (mNavState == BoneBar.NAV_FORWARD) {
-                    // Clean Lucide-style right arrow.
-                    float half = 6.8f * d;
-                    float head = 4.8f * d;
-                    c.drawLine(cx - half, cy, cx + half, cy, mPaint);
-                    mPath.rewind();
-                    mPath.moveTo(cx + half - head, cy - head);
-                    mPath.lineTo(cx + half, cy);
-                    mPath.lineTo(cx + half - head, cy + head);
-                    c.drawPath(mPath, mPaint);
-                } else {
-                    // Clean Lucide rotate-cw: 315-degree clockwise arc from +15 deg to -30 deg
-                    // (2 o'clock) with crisp axis-aligned UP/LEFT arrowhead barbs.
-                    float r = 7.4f * d;
-                    mRect.set(cx - r, cy - r, cx + r, cy + r);
-                    c.drawArc(mRect, 15f, 315f, false, mPaint);
-                    double rad = Math.toRadians(-30.0);
-                    float tx = cx + (float) (r * Math.cos(rad));
-                    float ty = cy + (float) (r * Math.sin(rad));
-                    float barb = 3.9f * d;
-                    mPath.rewind();
-                    mPath.moveTo(tx, ty - barb);
-                    mPath.lineTo(tx, ty);
-                    mPath.lineTo(tx - barb, ty);
-                    c.drawPath(mPath, mPaint);
-                }
-            } else if (mType == SCAN) {
-                // Sleek Lucide scan-line: 4 crisp rounded corner brackets + subtle centre beam.
-                mPaint.setStyle(Paint.Style.STROKE);
-                float o = 7.5f * d;
-                float leg = 3.8f * d;
-                float cr = 2.6f * d;
-                drawCorner(c, cx - o, cy - o, 1, 1, leg, cr);
-                drawCorner(c, cx + o, cy - o, -1, 1, leg, cr);
-                drawCorner(c, cx - o, cy + o, 1, -1, leg, cr);
-                drawCorner(c, cx + o, cy + o, -1, -1, leg, cr);
-
-                // Subtle horizontal scan beam across middle.
-                mPaint.setStrokeWidth(1.5f * d);
-                int beamAlpha = Math.round(((mColor >>> 24) & 0xFF) * mAlpha * 0.55f / 255f);
-                mPaint.setColor((beamAlpha << 24) | (mColor & 0x00FFFFFF));
-                c.drawLine(cx - 4.8f * d, cy, cx + 4.8f * d, cy, mPaint);
-            } else if (mType == MENU) {
-                // Crisp 3-dot vertical ellipsis.
+            if (mType == MENU) {
+                // Crisp horizontal 3-dot ellipsis matching v3 unified glass dock.
                 mPaint.setStyle(Paint.Style.FILL);
-                float r = 1.6f * d;
-                float step = 5.4f * d;
-                c.drawCircle(cx, cy - step, r, mPaint);
+                float r = 1.75f * d;
+                float step = 5.6f * d;
+                c.drawCircle(cx - step, cy, r, mPaint);
                 c.drawCircle(cx, cy, r, mPaint);
-                c.drawCircle(cx, cy + step, r, mPaint);
+                c.drawCircle(cx + step, cy, r, mPaint);
+                return;
             }
-        }
 
-        private void drawCorner(
-                Canvas c, float x, float y, int dx, int dy, float leg, float r) {
-            mPath.rewind();
-            mPath.moveTo(x, y + dy * (r + leg));
-            mPath.lineTo(x, y + dy * r);
-            mPath.quadTo(x, y, x + dx * r, y);
-            mPath.lineTo(x + dx * (r + leg), y);
-            c.drawPath(mPath, mPaint);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(1.85f * d);
+            if (mNavState == BoneBar.NAV_STOP) {
+                float a = 5.6f * d;
+                c.drawLine(cx - a, cy - a, cx + a, cy + a, mPaint);
+                c.drawLine(cx + a, cy - a, cx - a, cy + a, mPaint);
+            } else if (mNavState == BoneBar.NAV_FORWARD) {
+                float half = 6.5f * d;
+                float head = 4.6f * d;
+                c.drawLine(cx - half, cy, cx + half, cy, mPaint);
+                mPath.rewind();
+                mPath.moveTo(cx + half - head, cy - head);
+                mPath.lineTo(cx + half, cy);
+                mPath.lineTo(cx + half - head, cy + head);
+                c.drawPath(mPath, mPaint);
+            } else {
+                float r = 7.0f * d;
+                mRect.set(cx - r, cy - r, cx + r, cy + r);
+                c.drawArc(mRect, 15f, 315f, false, mPaint);
+                double rad = Math.toRadians(-30.0);
+                float tx = cx + (float) (r * Math.cos(rad));
+                float ty = cy + (float) (r * Math.sin(rad));
+                float barb = 3.7f * d;
+                mPath.rewind();
+                mPath.moveTo(tx, ty - barb);
+                mPath.lineTo(tx, ty);
+                mPath.lineTo(tx - barb, ty);
+                c.drawPath(mPath, mPaint);
+            }
         }
 
         @Override
@@ -452,7 +614,7 @@ final class BoneDockView extends LinearLayout {
         }
     }
 
-    /** Crisp rounded squircle tab-count icon with optically centred medium-bold numeral. */
+    /** Crisp rounded squircle tab-count icon. */
     private static final class TabsIcon extends Drawable {
         private final float mDp;
         private final Paint mStroke = new Paint(Paint.ANTI_ALIAS_FLAG);

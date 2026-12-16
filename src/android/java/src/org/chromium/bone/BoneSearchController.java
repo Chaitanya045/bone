@@ -5,8 +5,15 @@
 package org.chromium.bone;
 
 import android.os.SystemClock;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import androidx.coordinatorlayout.widget.CoordinatorLayout;
 
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
@@ -71,6 +78,9 @@ final class BoneSearchController {
     private @Nullable WindowInsetsAnimationCompat mActiveAnim;
     private @Nullable View mSuggestions;
     private @Nullable View mSearchBackdrop;
+    private @Nullable BonePinDockView mSearchPinStrip;
+    private int mSavedSuggestionsPadBottom = -1;
+    private boolean mSearchPinPreDrawAttached;
     private boolean mSearchBackdropActive;
     private boolean mOpenedAsNewTab;
     private long mLastSuggestionsScanMs;
@@ -84,6 +94,26 @@ final class BoneSearchController {
     private View.@Nullable OnLayoutChangeListener mPendingResetTx;
     private final View.OnLayoutChangeListener mChromeSizeListener =
             (v, l, t, r, b, ol, ot, or, ob) -> onChromeBoundsChanged(r - l, b - t);
+    private final View.OnLayoutChangeListener mControlsLayoutListener =
+            (v, l, t, r, b, ol, ot, or, ob) -> positionSearchPinStrip();
+    private final android.view.ViewTreeObserver.OnPreDrawListener mSearchPinPreDraw =
+            () -> {
+                positionSearchPinStrip();
+                return true;
+            };
+    private final TextWatcher mUrlTextWatcher =
+            new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    syncSearchPinStrip();
+                }
+            };
 
     private final Runnable mFallbackOpen = this::finishOpenWithoutAnimation;
     private final Runnable mDismissAfterHide = this::dismissIfKeyboardStillHidden;
@@ -185,6 +215,7 @@ final class BoneSearchController {
                         }
                         mToolbar.setAlpha(1f);
                         mChromeView.setSearchProgressImmediate(1f);
+                        positionSearchPinStrip();
                     } else {
                         boolean dismissing = !BoneSuggestions.isKeyboardHiddenByScroll();
                         if (suggestions != null) {
@@ -201,7 +232,11 @@ final class BoneSearchController {
                             if (mSearchBackdrop != null && mSearchBackdropActive) {
                                 mSearchBackdrop.setAlpha(Math.max(0f, 1f - frac * 1.4f));
                             }
+                            if (mSearchPinStrip != null && mSearchPinStrip.getVisibility() == View.VISIBLE) {
+                                mSearchPinStrip.setAlpha(Math.max(0f, 1f - frac * 1.5f));
+                            }
                         }
+                        positionSearchPinStrip();
                     }
                 }
 
@@ -231,6 +266,8 @@ final class BoneSearchController {
                             // on that exact layout change to avoid a 1-frame downward flash.
                             resetSuggestionsAfterRelayout(suggestions);
                         }
+                        positionSearchPinStrip();
+                        mToolbar.post(BoneSearchController.this::positionSearchPinStrip);
                     } else {
                         resetSuggestionsImmediate();
                         if (mSawKeyboard
@@ -292,6 +329,8 @@ final class BoneSearchController {
         KeyboardVisibilityDelegate.getInstance().addKeyboardVisibilityListener(mKeyboardListener);
         mUrlBar.getViewTreeObserver().addOnGlobalFocusChangeListener(mGlobalFocusListener);
         mChromeView.addOnLayoutChangeListener(mChromeSizeListener);
+        mControls.addOnLayoutChangeListener(mControlsLayoutListener);
+        if (mUrlBar instanceof TextView tv) tv.addTextChangedListener(mUrlTextWatcher);
 
         if (mOmniboxFocused) {
             onOmniboxFocusChanged(true);
@@ -321,6 +360,15 @@ final class BoneSearchController {
             parent.removeView(mSearchBackdrop);
             mSearchBackdrop = null;
         }
+        if (mSearchPinStrip != null) {
+            detachSearchPinPreDraw();
+            restoreSuggestionsPadding();
+            mSearchPinStrip.destroy();
+            if (mSearchPinStrip.getParent() instanceof ViewGroup parent) {
+                parent.removeView(mSearchPinStrip);
+            }
+            mSearchPinStrip = null;
+        }
         clearPendingSuggestionsTx();
         BoneImeSync.clearOverride(mControls);
         if (mOmnibox != null && mFocusListener != null) {
@@ -338,6 +386,8 @@ final class BoneSearchController {
         var vto = mUrlBar.getViewTreeObserver();
         if (vto.isAlive()) vto.removeOnGlobalFocusChangeListener(mGlobalFocusListener);
         mChromeView.removeOnLayoutChangeListener(mChromeSizeListener);
+        mControls.removeOnLayoutChangeListener(mControlsLayoutListener);
+        if (mUrlBar instanceof TextView tv) tv.removeTextChangedListener(mUrlTextWatcher);
         BoneImeSync.unbind(mControls);
     }
 
@@ -394,11 +444,10 @@ final class BoneSearchController {
         var selector = mActivity.getTabModelSelector();
         Tab tab = selector.getCurrentTab();
         if (tab == null) {
-            // If regular model is empty while incognito has tabs (or vice versa), select the
-            // populated model; if both are empty, create an empty-state tab so "+" never dead-ends.
-            boolean otherIncognito = !selector.getCurrentModel().isIncognito();
-            if (selector.getModel(otherIncognito).getCount() > 0) {
-                selector.selectModel(otherIncognito);
+            // Never flip a regular-mode "+" search back into Incognito: create an empty-state tab
+            // in the regular model when regular is selected and empty.
+            if (selector.getCurrentModel().isIncognito() && selector.getModel(false).getCount() > 0) {
+                selector.selectModel(false);
                 tab = selector.getCurrentTab();
             }
             if (tab == null) {
@@ -464,6 +513,8 @@ final class BoneSearchController {
                 mToolbar.removeCallbacks(mFallbackOpen);
                 mToolbar.postDelayed(mFallbackOpen, FALLBACK_OPEN_MS);
             }
+            syncSearchPinStrip();
+            mToolbar.post(this::syncSearchPinStrip);
         } else {
             boolean submittedNewTab =
                     mSearchBackdropActive && mOpenedAsNewTab && !BoneOmnibox.isNewTabSearch();
@@ -476,6 +527,7 @@ final class BoneSearchController {
             BoneOmnibox.setNewTabSearch(false);
             BoneImeSync.clearOverride(mControls);
             resetSuggestionsImmediate();
+            hideSearchPinStrip();
             BoneBar.setSearchVisible(mToolbar, false);
             mChromeView.setSearchActive(false);
             if (submittedNewTab) {
@@ -527,7 +579,10 @@ final class BoneSearchController {
         }
         mLastChromeWidth = w;
         mLastChromeHeight = h;
-        if (mState != STATE_CLOSED) BoneImeSync.refresh(mControls);
+        if (mState != STATE_CLOSED) {
+            BoneImeSync.refresh(mControls);
+            positionSearchPinStrip();
+        }
     }
 
     private boolean isInRotationGrace() {
@@ -549,6 +604,8 @@ final class BoneSearchController {
         mToolbar.post(() -> BoneImeSync.refresh(mControls));
         mChromeView.setSearchProgressImmediate(1f);
         resetSuggestionsImmediate();
+        positionSearchPinStrip();
+        mToolbar.post(this::positionSearchPinStrip);
     }
 
     private void dismissIfKeyboardStillHidden() {
@@ -756,5 +813,176 @@ final class BoneSearchController {
     private int navBarBottom() {
         WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(mChromeView);
         return insets == null ? 0 : insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Empty-query Arc Pinned Row directly above the search pill.
+
+    private void syncSearchPinStrip() {
+        boolean incognito =
+                mActivity.areTabModelsInitialized()
+                        && mActivity.getTabModelSelector().isIncognitoSelected();
+        boolean emptyQuery =
+                !(mUrlBar instanceof TextView tv)
+                        || tv.getText() == null
+                        || tv.getText().toString().trim().isEmpty();
+        boolean show =
+                mState != STATE_CLOSED
+                        && !incognito
+                        && emptyQuery
+                        && !BonePinStore.getPins().isEmpty();
+        if (!show) {
+            hideSearchPinStrip();
+            return;
+        }
+        ensureSearchPinStrip();
+        if (mSearchPinStrip == null) return;
+        mSearchPinStrip.bind(
+                mActivity.areTabModelsInitialized() ? mActivity.getTabModelSelector() : null);
+        // Stay invisible until measured & positioned so there is never a 1-frame Y=0 flash.
+        mSearchPinStrip.setAlpha(0f);
+        mSearchPinStrip.setVisibility(View.VISIBLE);
+        attachSearchPinPreDraw();
+        positionSearchPinStrip();
+    }
+
+    private void ensureSearchPinStrip() {
+        if (mSearchPinStrip != null && mSearchPinStrip.getParent() != null) return;
+        if (!(mControls.getParent() instanceof ViewGroup parent)) return;
+        BonePinDockView strip =
+                new BonePinDockView(
+                        mActivity,
+                        /* compact= */ true,
+                        new BonePinDockView.Listener() {
+                            @Override
+                            public void onPinTap(BonePinStore.Pin pin) {
+                                dismissSearch();
+                                if (mActivity.areTabModelsInitialized()) {
+                                    BonePinStore.openPin(pin, mActivity.getTabModelSelector());
+                                }
+                            }
+
+                            @Override
+                            public void onPinCloseKeepPin(BonePinStore.Pin pin) {}
+
+                            @Override
+                            public void onPinResetUrl(BonePinStore.Pin pin) {}
+
+                            @Override
+                            public void onPinUnpin(BonePinStore.Pin pin) {}
+                        });
+        int side = Math.round(12 * mActivity.getResources().getDisplayMetrics().density);
+        ViewGroup.LayoutParams lp;
+        if (parent instanceof CoordinatorLayout) {
+            CoordinatorLayout.LayoutParams clp =
+                    new CoordinatorLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.gravity = Gravity.TOP;
+            clp.leftMargin = side;
+            clp.rightMargin = side;
+            lp = clp;
+        } else {
+            FrameLayout.LayoutParams flp =
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            Gravity.TOP);
+            flp.leftMargin = side;
+            flp.rightMargin = side;
+            lp = flp;
+        }
+        strip.setVisibility(View.GONE);
+        strip.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    if ((b - t) > 0 && strip.getVisibility() == View.VISIBLE) {
+                        positionSearchPinStrip();
+                    }
+                });
+        int insertIdx = Math.min(parent.indexOfChild(mControls) + 1, parent.getChildCount());
+        parent.addView(strip, insertIdx, lp);
+        mSearchPinStrip = strip;
+    }
+
+    private void attachSearchPinPreDraw() {
+        if (mSearchPinPreDrawAttached) return;
+        var vto = mControls.getViewTreeObserver();
+        if (vto.isAlive()) {
+            vto.addOnPreDrawListener(mSearchPinPreDraw);
+            mSearchPinPreDrawAttached = true;
+        }
+    }
+
+    private void detachSearchPinPreDraw() {
+        if (!mSearchPinPreDrawAttached) return;
+        mSearchPinPreDrawAttached = false;
+        var vto = mControls.getViewTreeObserver();
+        if (vto.isAlive()) vto.removeOnPreDrawListener(mSearchPinPreDraw);
+    }
+
+    private void positionSearchPinStrip() {
+        BonePinDockView strip = mSearchPinStrip;
+        if (strip == null || strip.getVisibility() != View.VISIBLE) return;
+        int stripH = strip.getHeight();
+        if (stripH <= 0) return;
+
+        float dp = mActivity.getResources().getDisplayMetrics().density;
+        int sideBase = Math.round(12 * dp);
+        int sideL = sideBase;
+        int sideR = sideBase;
+        WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(mChromeView);
+        if (insets != null) {
+            var nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            var cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+            sideL += Math.max(nav.left, cutout.left);
+            sideR += Math.max(nav.right, cutout.right);
+        }
+        if (strip.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mlp
+                && (mlp.leftMargin != sideL || mlp.rightMargin != sideR)) {
+            mlp.leftMargin = sideL;
+            mlp.rightMargin = sideR;
+            strip.setLayoutParams(mlp);
+        }
+
+        float controlsTop = mControls.getTop() + mControls.getTranslationY();
+        strip.setTranslationY(Math.max(0f, controlsTop - stripH - 4f * dp));
+        if (!mAnimatingIme || mAnimatingShow) strip.setAlpha(1f);
+
+        // Keep reversed zero-prefix suggestions clear above the pinned row.
+        View suggestions = suggestionsView();
+        if (suggestions != null) {
+            if (mSavedSuggestionsPadBottom < 0) {
+                mSavedSuggestionsPadBottom = suggestions.getPaddingBottom();
+            }
+            int desiredPad = mSavedSuggestionsPadBottom + stripH + Math.round(8 * dp);
+            if (suggestions.getPaddingBottom() != desiredPad) {
+                suggestions.setPadding(
+                        suggestions.getPaddingLeft(),
+                        suggestions.getPaddingTop(),
+                        suggestions.getPaddingRight(),
+                        desiredPad);
+            }
+        }
+    }
+
+    private void restoreSuggestionsPadding() {
+        if (mSavedSuggestionsPadBottom < 0) return;
+        View suggestions = suggestionsView();
+        if (suggestions != null && suggestions.getPaddingBottom() != mSavedSuggestionsPadBottom) {
+            suggestions.setPadding(
+                    suggestions.getPaddingLeft(),
+                    suggestions.getPaddingTop(),
+                    suggestions.getPaddingRight(),
+                    mSavedSuggestionsPadBottom);
+        }
+        mSavedSuggestionsPadBottom = -1;
+    }
+
+    private void hideSearchPinStrip() {
+        detachSearchPinPreDraw();
+        restoreSuggestionsPadding();
+        if (mSearchPinStrip != null) {
+            mSearchPinStrip.setVisibility(View.GONE);
+        }
     }
 }
