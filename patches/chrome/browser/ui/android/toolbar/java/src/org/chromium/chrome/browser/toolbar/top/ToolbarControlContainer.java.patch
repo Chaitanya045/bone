@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
-index 0d9dbcebe77646e3ea6e889168631321abf719b6..419b1e4d717bc4a11151b7eb8e3adf0f2e61a504 100644
+index 0d9dbcebe77646e3ea6e889168631321abf719b6..e0224dbd509ff532590ec7d7e722ca421acd0270 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarControlContainer.java
 @@ -48,6 +48,7 @@ import org.chromium.base.supplier.NullableObservableSupplier;
@@ -26,3 +26,21 @@ index 0d9dbcebe77646e3ea6e889168631321abf719b6..419b1e4d717bc4a11151b7eb8e3adf0f
              return DeviceInfo.isDesktop()
                      && !ChromeFeatureList.sAndroidToolbarCaptureOnDesktop.isEnabled()
                      && mTopControlsStacker.isScrollingDisabled();
+@@ -1283,6 +1286,8 @@ public class ToolbarControlContainer extends OptimizedFrameLayout
+ 
+     @Override
+     public boolean onTouchEvent(MotionEvent event) {
++        if (BoneBar.passesThroughControlsTouch(this, mToolbarContainer)) return false;
++
+         // Don't eat the event if we don't have a handler.
+         if (mSwipeGestureListener == null) return false;
+ 
+@@ -1308,6 +1313,8 @@ public class ToolbarControlContainer extends OptimizedFrameLayout
+ 
+     @Override
+     public boolean onInterceptTouchEvent(MotionEvent event) {
++        if (BoneBar.passesThroughControlsTouch(this, mToolbarContainer)) return false;
++
+         // If the container is not fully visible, intercept the event here.
+         if (!isToolbarContainerFullyVisible()) return true;
+         // Gestures that start on the tab strip input view are left to it for their whole duration,
