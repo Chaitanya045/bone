@@ -44,8 +44,10 @@ import org.chromium.chrome.browser.layouts.LayoutStateProvider;
 import org.chromium.chrome.browser.layouts.LayoutType;
 import org.chromium.components.browser_ui.widget.TouchEventObserver;
 import org.chromium.components.browser_ui.widget.gesture.SwipeGestureListener;
+import org.chromium.components.browser_ui.widget.gesture.SwipeGestureListener.ScrollDirection;
 import org.chromium.components.browser_ui.widget.gesture.SwipeGestureListener.SwipeHandler;
 import org.chromium.ui.KeyboardVisibilityDelegate;
+import org.chromium.ui.base.LocalizationUtils;
 
 /**
  * Bone v3's unified bottom chrome overlay: owns the single 54dp floating glass dock
@@ -76,6 +78,8 @@ final class BoneChromeView extends FrameLayout {
         boolean isAdShieldActive();
 
         boolean isCurrentTabPinned();
+
+        BoneDockView.@Nullable TabPreview adjacentTab(int indexDelta);
     }
 
     private final Host mHost;
@@ -131,6 +135,18 @@ final class BoneChromeView extends FrameLayout {
     private float mDragVelocityY;
     private boolean mHideArmedHaptic;
     private boolean mQrArmed;
+
+    // 1:1 horizontal dock swipe domain slide state (synchronized with ToolbarSwipeLayout).
+    private boolean mTabSwipeActive;
+    private boolean mTabSwipeAnimating;
+    private boolean mTabSwipeCommitted;
+    private @ScrollDirection int mTabSwipeDirection = ScrollDirection.UNKNOWN;
+    private float mTabSwipeOffsetPx;
+    private float mTabSwipeAnimStart;
+    private float mTabSwipeAnimEnd;
+    private long mTabSwipeAnimStartMs;
+    private long mTabSwipeAnimDurationMs = 1L;
+    private BoneDockView.@Nullable TabPreview mTabSwipeIncoming;
 
     private BrowserControlsStateProvider.@Nullable Observer mControlsObserver;
     private LayoutStateProvider.@Nullable LayoutStateObserver mLayoutObserver;
@@ -216,7 +232,7 @@ final class BoneChromeView extends FrameLayout {
 
         if (swipeHandler != null) {
             mDockGestures =
-                    new SwipeGestureListener(context, swipeHandler) {
+                    new SwipeGestureListener(context, wrapDockSwipeHandler(swipeHandler)) {
                         @Override
                         public boolean onDown(MotionEvent e) {
                             return true;
@@ -295,6 +311,9 @@ final class BoneChromeView extends FrameLayout {
 
                     @Override
                     public void onFinishedShowing(@LayoutType int layoutType) {
+                        if (layoutType == LayoutType.BROWSING && mTabSwipeAnimating) {
+                            clearTabSwipe();
+                        }
                         update();
                     }
                 };
@@ -335,6 +354,109 @@ final class BoneChromeView extends FrameLayout {
 
     BoneDockView dock() {
         return mDock;
+    }
+
+    void clearTabSwipe() {
+        if (!mTabSwipeActive && !mTabSwipeAnimating && mTabSwipeIncoming == null) return;
+        mTabSwipeActive = false;
+        mTabSwipeAnimating = false;
+        mTabSwipeCommitted = false;
+        mTabSwipeDirection = ScrollDirection.UNKNOWN;
+        mTabSwipeOffsetPx = 0f;
+        mTabSwipeIncoming = null;
+        mDock.setSwipePreview(0f, null);
+    }
+
+    private SwipeHandler wrapDockSwipeHandler(SwipeHandler upstream) {
+        return new SwipeHandler() {
+            @Override
+            public boolean isSwipeEnabled(@ScrollDirection int direction, MotionEvent triggerEvent) {
+                return upstream.isSwipeEnabled(direction, triggerEvent);
+            }
+
+            @Override
+            public void onSwipeStarted(@ScrollDirection int direction, MotionEvent e) {
+                boolean startTabSwipe =
+                        (direction == ScrollDirection.LEFT || direction == ScrollDirection.RIGHT)
+                                && mLayouts.getActiveLayoutType() == LayoutType.BROWSING
+                                && mSwitcherProgress <= 0.01f;
+                upstream.onSwipeStarted(direction, e);
+                if (startTabSwipe) {
+                    boolean dragFromLeftEdge = direction == ScrollDirection.RIGHT;
+                    int delta = (LocalizationUtils.isLayoutRtl() ^ dragFromLeftEdge) ? -1 : 1;
+                    mTabSwipeActive = true;
+                    mTabSwipeAnimating = false;
+                    mTabSwipeCommitted = false;
+                    mTabSwipeDirection = direction;
+                    mTabSwipeOffsetPx = 0f;
+                    mTabSwipeIncoming = mHost.adjacentTab(delta);
+                    mDock.setSwipePreview(0f, mTabSwipeIncoming);
+                }
+            }
+
+            @Override
+            public void onSwipeUpdated(MotionEvent e, float tx, float ty, float dx, float dy) {
+                upstream.onSwipeUpdated(e, tx, ty, dx, dy);
+                if (mTabSwipeActive && !mTabSwipeAnimating) {
+                    updateTabSwipeOffset(tx);
+                }
+            }
+
+            @Override
+            public void onFling(
+                    @ScrollDirection int direction,
+                    MotionEvent e,
+                    float tx,
+                    float ty,
+                    float vx,
+                    float vy) {
+                upstream.onFling(direction, e, tx, ty, vx, vy);
+                if (mTabSwipeActive && !mTabSwipeAnimating) {
+                    float w = Math.max(1f, getWidth());
+                    float kickRange = w * 0.5f;
+                    float kickX = Math.max(-kickRange, Math.min(kickRange, vx / 30f));
+                    updateTabSwipeOffset(tx + kickX);
+                }
+            }
+
+            @Override
+            public void onSwipeFinished() {
+                upstream.onSwipeFinished();
+                if (mTabSwipeActive && !mTabSwipeAnimating) {
+                    finishTabSwipe();
+                }
+            }
+        };
+    }
+
+    private void updateTabSwipeOffset(float tx) {
+        float w = Math.max(1f, getWidth());
+        boolean dragFromLeftEdge = mTabSwipeDirection == ScrollDirection.RIGHT;
+        float offsetStart = dragFromLeftEdge ? 0f : w;
+        mTabSwipeOffsetPx = Math.max(0f, Math.min(w, offsetStart + tx)) - offsetStart;
+        mDock.setSwipePreview(mTabSwipeOffsetPx / w, mTabSwipeIncoming);
+    }
+
+    private void finishTabSwipe() {
+        float w = Math.max(1f, getWidth());
+        float commitDist = Math.min(90f * mDp, w / 3f);
+        float start = mTabSwipeOffsetPx / w;
+        float end = 0f;
+        boolean committed = false;
+        if (mTabSwipeOffsetPx > commitDist && mTabSwipeIncoming != null) {
+            end = 1f;
+            committed = true;
+        } else if (mTabSwipeOffsetPx < -commitDist && mTabSwipeIncoming != null) {
+            end = -1f;
+            committed = true;
+        }
+        mTabSwipeAnimating = true;
+        mTabSwipeCommitted = committed;
+        mTabSwipeAnimStart = start;
+        mTabSwipeAnimEnd = end;
+        mTabSwipeAnimStartMs = SystemClock.uptimeMillis();
+        mTabSwipeAnimDurationMs = Math.max(1L, (long) (500f * Math.abs(end - start)));
+        scheduleFrame();
     }
 
     void setNavState(int state, boolean enabled) {
@@ -651,9 +773,29 @@ final class BoneChromeView extends FrameLayout {
                 progressAnimating = true;
             }
         }
+        boolean tabSwipeAnimating = false;
+        if (mTabSwipeAnimating) {
+            long elapsed = SystemClock.uptimeMillis() - mTabSwipeAnimStartMs;
+            float t = Math.max(0f, Math.min(1f, (float) elapsed / mTabSwipeAnimDurationMs));
+            float progress = mTabSwipeAnimStart + (mTabSwipeAnimEnd - mTabSwipeAnimStart) * t;
+            mDock.setSwipePreview(progress, mTabSwipeIncoming);
+            if (t >= 1f) {
+                if (!mTabSwipeCommitted || elapsed > mTabSwipeAnimDurationMs + 500L) {
+                    clearTabSwipe();
+                } else {
+                    tabSwipeAnimating = true;
+                }
+            } else {
+                tabSwipeAnimating = true;
+            }
+        }
         mDock.setLoadProgress(mLoadProgress, mLoadAlpha);
         applyDockState();
-        if (progressAnimating || !mCollapse.atRest() || !mSearchHide.atRest() || !mQrPop.atRest()) {
+        if (progressAnimating
+                || tabSwipeAnimating
+                || !mCollapse.atRest()
+                || !mSearchHide.atRest()
+                || !mQrPop.atRest()) {
             mFrameQueued = true;
             mLastFrameNanos = now;
             postOnAnimation(mFrameRunnable);
@@ -918,6 +1060,7 @@ final class BoneChromeView extends FrameLayout {
     private void cancelActiveGestures() {
         int mode = mTouchMode;
         cancelTracking();
+        clearTabSwipe();
         mQrArmed = false;
         mQrPop.set(0f);
         if (mHideDragProgress >= 0f) {

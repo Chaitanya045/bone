@@ -13,6 +13,10 @@ under `src/android/` and is registered in `src/android/chrome_java_sources.gni` 
     plus detached `54dp` Vermilion/Violet `+` circle and integrated bottom loading bar.
   - Zero-delay swipe-up on `+` (`TOUCH_PLUS_QR` mode, arms at `44dp` with `BoneHaptics.armed`) blooms a frosted `Scan QR`
     pill above `+` and launches `BoneQrScanner` on release.
+  - 1:1 horizontal tab-swipe domain slide: `BoneChromeView.wrapDockSwipeHandler` mirrors `ToolbarSwipeLayout`'s exact
+    swipe offset, fling kick, edge rubber-band, and settle duration (`500ms * remaining`), driving two clipped `DomainRow`
+    views inside `BoneDockView.mDomainSlot` so outgoing and adjacent tab domains slide smoothly in lockstep with the page
+    (guarded against `ActivityTabProvider`'s transient `onObservingDifferentTab(null)` during `LayoutType.TOOLBAR_SWIPE`).
   - Fades smoothly out as `BoneSwitcherLayout` opens (`setSwitcherProgress`).
 - **`BoneControlCenter.java`**:
   - Swipe-down-to-dismiss frosted bottom `Dialog` replacing Chrome's legacy kebab menu on phones (scrollable body below
@@ -50,8 +54,11 @@ under `src/android/` and is registered in `src/android/chrome_java_sources.gni` 
     including live pinned tabs for 1:1 swipe-up spatial continuity — plus `BonePinDockView`; flicking a live pinned card
     closed still sleeps it and keeps the pin), `Private` (incognito tabs, Violet `+`), `Closed` (scrollable list backed
     by `RecentlyClosedBridge` with immediate commit on tab switch and foreground restore via
-    `openRecentlyClosedTab(..., NEW_FOREGROUND_TAB)`), plus 54dp segmented bottom bar (1:1 sideways scroll & downward
-    zoom tracking) and detached `+` (with swipe-up Scan QR).
+    `openRecentlyClosedTab(..., NEW_FOREGROUND_TAB)`), plus 54dp `SegmentPillView` with a continuous `mBucketPos` spring
+    (`0 = Tabs`, `1 = Private`, `2 = Closed`): tapping or horizontally scrubbing the segmented pill glides the sliding
+    thumb (interpolating White ↔ Violet and `+` Vermilion ↔ Violet) while sliding cards, peer deck, `BonePinDockView`,
+    empty hints, focus label, and `Closed` list together horizontally across the viewport (downward drag on the pill still
+    zooms the front card back to fullscreen).
   - Strict front-card authority: vertical gestures (drag down to zoom back, flick up to close) always operate solely on
     the focused front card (`frontIndex()`), never hijacking or switching to peeking background cards mid-drag; tapping
     a peeking background card brings it cleanly to the front, and tapping the front card opens it.

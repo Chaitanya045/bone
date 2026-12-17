@@ -26,6 +26,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewOutlineProvider;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -60,6 +61,28 @@ final class BoneDockView extends LinearLayout {
     private static final int WARNING_COLOR = 0xFFFBBF24;
     private static final int DANGER_COLOR = 0xFFEF4444;
 
+    /** Lightweight snapshot of an adjacent tab's domain capsule for 1:1 horizontal swipe slides. */
+    static final class TabPreview {
+        final String label;
+        final boolean hasPage;
+        final int security;
+        final boolean adShieldOn;
+        final boolean pinned;
+
+        TabPreview(
+                String label,
+                boolean hasPage,
+                int security,
+                boolean adShieldOn,
+                boolean pinned) {
+            this.label = label;
+            this.hasPage = hasPage;
+            this.security = security;
+            this.adShieldOn = adShieldOn;
+            this.pinned = pinned;
+        }
+    }
+
     interface Listener {
         void onNav();
 
@@ -88,10 +111,9 @@ final class BoneDockView extends LinearLayout {
     private final GradientDrawable mPlusBg = new GradientDrawable();
 
     private final ImageButton mTabsButton;
-    private final LinearLayout mDomainSlot;
-    private final View mShieldDot;
-    private final ImageView mPinBadge;
-    private final TextView mDomainText;
+    private final FrameLayout mDomainSlot;
+    private final DomainRow mCurrentRow;
+    private final DomainRow mIncomingRow;
     private final ImageButton mNavButton;
     private final ImageButton mMenuButton;
     private final ImageButton mPlusButton;
@@ -100,7 +122,6 @@ final class BoneDockView extends LinearLayout {
     private final DockIcon mNavIcon;
     private final DockIcon mMenuIcon;
     private final DockIcon mPlusIcon;
-    private final PinGlyph mPinGlyph;
 
     private int mBasePillColor = LIGHT_GLASS;
     private int mBaseIconColor = DARK_ICON;
@@ -112,6 +133,10 @@ final class BoneDockView extends LinearLayout {
     private String mDomain = "";
     private int mCurrentIconColor = DARK_ICON;
     private boolean mCurrentDarkPill;
+
+    // 1:1 horizontal tab-swipe slide state inside mDomainSlot.
+    private float mSwipeProgress;
+    private @Nullable TabPreview mSwipeIncoming;
 
     // Integrated loading progress line drawn along the bottom of mGlassPill.
     private float mLoadProgress;
@@ -152,7 +177,6 @@ final class BoneDockView extends LinearLayout {
         mNavIcon = new DockIcon(mDp, DockIcon.NAV);
         mMenuIcon = new DockIcon(mDp, DockIcon.MENU);
         mPlusIcon = new DockIcon(mDp, DockIcon.PLUS);
-        mPinGlyph = new PinGlyph(mDp);
 
         int btnW = Math.round(42 * mDp);
         mTabsButton = makeIconButton(context, mTabsIcon, "Tabs", btnW);
@@ -164,10 +188,10 @@ final class BoneDockView extends LinearLayout {
         mNavButton.setOnClickListener(v -> listener.onNav());
         mMenuButton.setOnClickListener(v -> listener.onMenu(v));
 
-        // Center domain capsule slot.
-        mDomainSlot = new LinearLayout(context);
-        mDomainSlot.setOrientation(HORIZONTAL);
-        mDomainSlot.setGravity(Gravity.CENTER);
+        // Clipped center domain capsule slot hosting outgoing & incoming sliding rows.
+        mDomainSlot = new FrameLayout(context);
+        mDomainSlot.setClipChildren(true);
+        mDomainSlot.setClipToPadding(true);
         mDomainSlot.setPadding(Math.round(4 * mDp), 0, Math.round(4 * mDp), 0);
         mDomainSlot.setClickable(true);
         mDomainSlot.setContentDescription("Search or enter address");
@@ -179,27 +203,23 @@ final class BoneDockView extends LinearLayout {
         mDomainSlot.setOnClickListener(v -> listener.onDomainTap());
         mDomainSlot.setOnLongClickListener(v -> listener.onDomainLongPress(mGlassPill));
 
-        mShieldDot = new View(context);
-        int dotSize = Math.round(6 * mDp);
-        LayoutParams dotLp = new LayoutParams(dotSize, dotSize);
-        dotLp.setMarginEnd(Math.round(6 * mDp));
-        mDomainSlot.addView(mShieldDot, dotLp);
-
-        mPinBadge = new ImageView(context);
-        mPinBadge.setImageDrawable(mPinGlyph);
-        mPinBadge.setVisibility(View.GONE);
-        int pinSize = Math.round(12 * mDp);
-        LayoutParams pinLp = new LayoutParams(pinSize, pinSize);
-        pinLp.setMarginEnd(Math.round(5 * mDp));
-        mDomainSlot.addView(mPinBadge, pinLp);
-
-        mDomainText = new TextView(context);
-        mDomainText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        mDomainText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        mDomainText.setSingleLine(true);
-        mDomainText.setEllipsize(TextUtils.TruncateAt.START);
-        mDomainText.setGravity(Gravity.CENTER);
-        mDomainSlot.addView(mDomainText, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        mCurrentRow = new DomainRow(context, mDp);
+        mIncomingRow = new DomainRow(context, mDp);
+        mIncomingRow.setVisibility(View.GONE);
+        mDomainSlot.addView(
+                mCurrentRow,
+                new FrameLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        mDomainSlot.addView(
+                mIncomingRow,
+                new FrameLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        mDomainSlot.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    if (mSwipeProgress != 0f || mSwipeIncoming != null) {
+                        applySwipeTransforms();
+                    }
+                });
 
         mGlassPill.addView(mTabsButton);
         mGlassPill.addView(mDomainSlot, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
@@ -345,30 +365,58 @@ final class BoneDockView extends LinearLayout {
         return mTabsButton;
     }
 
-    private void syncDomainUi() {
-        boolean showEmpty = !mHasPage || mDomain.isEmpty();
-        mDomainText.setText(showEmpty ? "Search" : mDomain);
-        mDomainText.setAlpha(showEmpty ? 0.56f : 1f);
-        boolean isHost = !showEmpty && mDomain.indexOf(' ') < 0 && mDomain.indexOf('/') < 0;
-        mDomainText.setEllipsize(isHost ? TextUtils.TruncateAt.START : TextUtils.TruncateAt.END);
-
-        if (showEmpty) {
-            mShieldDot.setVisibility(View.GONE);
-            mPinBadge.setVisibility(View.GONE);
-        } else {
-            mShieldDot.setVisibility(View.VISIBLE);
-            GradientDrawable dot = new GradientDrawable();
-            dot.setShape(GradientDrawable.OVAL);
-            int dotColor =
-                    mSecurity == BoneChromeView.SECURITY_DANGEROUS
-                            ? DANGER_COLOR
-                            : mSecurity == BoneChromeView.SECURITY_WARNING
-                                    ? WARNING_COLOR
-                                    : (mAdShieldOn ? SHIELD_ON_DOT : SHIELD_OFF_DOT);
-            dot.setColor(dotColor);
-            mShieldDot.setBackground(dot);
-            mPinBadge.setVisibility(mPinned ? View.VISIBLE : View.GONE);
+    void setSwipePreview(float progress, @Nullable TabPreview incoming) {
+        float clamped = Math.max(-1f, Math.min(1f, progress));
+        boolean incomingChanged = mSwipeIncoming != incoming;
+        if (Math.abs(clamped - mSwipeProgress) < 0.001f && !incomingChanged) {
+            return;
         }
+        mSwipeProgress = clamped;
+        mSwipeIncoming = incoming;
+        if (incomingChanged && incoming != null) {
+            mIncomingRow.bind(
+                    incoming.label,
+                    incoming.hasPage,
+                    incoming.security,
+                    incoming.adShieldOn,
+                    incoming.pinned);
+            mIncomingRow.setTextColor(mCurrentIconColor);
+        }
+        applySwipeTransforms();
+    }
+
+    private void applySwipeTransforms() {
+        float slotW = mDomainSlot.getWidth();
+        if (slotW <= 0f) slotW = Math.max(1f, 160f * mDp);
+        float p = mSwipeProgress;
+        if (Math.abs(p) < 0.001f && mSwipeIncoming == null) {
+            mCurrentRow.setTranslationX(0f);
+            mCurrentRow.setAlpha(1f);
+            mIncomingRow.setVisibility(View.GONE);
+            mIncomingRow.setTranslationX(0f);
+            mIncomingRow.setAlpha(0f);
+            return;
+        }
+        if (mSwipeIncoming == null) {
+            // Rubber-band edge feedback at first/last tab, matching ToolbarSwipeLayout's edge pull.
+            float ap = Math.min(1f, Math.abs(p));
+            float decel = 1f - (1f - ap) * (1f - ap);
+            mCurrentRow.setTranslationX(Math.signum(p) * decel * slotW * 0.24f);
+            mCurrentRow.setAlpha(1f);
+            mIncomingRow.setVisibility(View.GONE);
+            return;
+        }
+        float ap = Math.abs(p);
+        float sign = p >= 0f ? 1f : -1f;
+        mCurrentRow.setTranslationX(p * slotW);
+        mCurrentRow.setAlpha(Math.max(0f, Math.min(1f, 1f - ap * 1.15f)));
+        mIncomingRow.setVisibility(View.VISIBLE);
+        mIncomingRow.setTranslationX((p - sign) * slotW);
+        mIncomingRow.setAlpha(Math.max(0f, Math.min(1f, ap * 1.35f - 0.1f)));
+    }
+
+    private void syncDomainUi() {
+        mCurrentRow.bind(mDomain, mHasPage, mSecurity, mAdShieldOn, mPinned);
     }
 
     private void applyColors() {
@@ -390,7 +438,8 @@ final class BoneDockView extends LinearLayout {
             mTabsIcon.setColor(icon);
             mNavIcon.setColor(icon);
             mMenuIcon.setColor(icon);
-            mDomainText.setTextColor(icon);
+            mCurrentRow.setTextColor(icon);
+            mIncomingRow.setTextColor(icon);
             mTabsButton.invalidate();
             mNavButton.invalidate();
             mMenuButton.invalidate();
@@ -402,6 +451,77 @@ final class BoneDockView extends LinearLayout {
         double lum =
                 0.2126 * Color.red(color) + 0.7152 * Color.green(color) + 0.0722 * Color.blue(color);
         return lum < 128.0;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Single domain capsule row (shield dot + pin badge + domain label).
+
+    private static final class DomainRow extends LinearLayout {
+        private final View mShieldDot;
+        private final GradientDrawable mDotBg = new GradientDrawable();
+        private final ImageView mPinBadge;
+        private final TextView mDomainText;
+
+        DomainRow(Context context, float dp) {
+            super(context);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER);
+
+            mDotBg.setShape(GradientDrawable.OVAL);
+            mShieldDot = new View(context);
+            mShieldDot.setBackground(mDotBg);
+            int dotSize = Math.round(6 * dp);
+            LayoutParams dotLp = new LayoutParams(dotSize, dotSize);
+            dotLp.setMarginEnd(Math.round(6 * dp));
+            addView(mShieldDot, dotLp);
+
+            mPinBadge = new ImageView(context);
+            mPinBadge.setImageDrawable(new PinGlyph(dp));
+            mPinBadge.setVisibility(View.GONE);
+            int pinSize = Math.round(12 * dp);
+            LayoutParams pinLp = new LayoutParams(pinSize, pinSize);
+            pinLp.setMarginEnd(Math.round(5 * dp));
+            addView(mPinBadge, pinLp);
+
+            mDomainText = new TextView(context);
+            mDomainText.setTextColor(DARK_ICON);
+            mDomainText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            mDomainText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            mDomainText.setSingleLine(true);
+            mDomainText.setEllipsize(TextUtils.TruncateAt.START);
+            mDomainText.setGravity(Gravity.CENTER);
+            addView(
+                    mDomainText,
+                    new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        }
+
+        void setTextColor(int color) {
+            mDomainText.setTextColor(color);
+        }
+
+        void bind(String label, boolean hasPage, int security, boolean adShieldOn, boolean pinned) {
+            boolean showEmpty = !hasPage || label.isEmpty();
+            mDomainText.setText(showEmpty ? "Search" : label);
+            mDomainText.setAlpha(showEmpty ? 0.56f : 1f);
+            boolean isHost = !showEmpty && label.indexOf(' ') < 0 && label.indexOf('/') < 0;
+            mDomainText.setEllipsize(
+                    isHost ? TextUtils.TruncateAt.START : TextUtils.TruncateAt.END);
+
+            if (showEmpty) {
+                mShieldDot.setVisibility(View.GONE);
+                mPinBadge.setVisibility(View.GONE);
+            } else {
+                mShieldDot.setVisibility(View.VISIBLE);
+                int dotColor =
+                        security == BoneChromeView.SECURITY_DANGEROUS
+                                ? DANGER_COLOR
+                                : security == BoneChromeView.SECURITY_WARNING
+                                        ? WARNING_COLOR
+                                        : (adShieldOn ? SHIELD_ON_DOT : SHIELD_OFF_DOT);
+                mDotBg.setColor(dotColor);
+                mPinBadge.setVisibility(pinned ? View.VISIBLE : View.GONE);
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------------

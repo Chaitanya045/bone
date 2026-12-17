@@ -269,6 +269,31 @@ public final class BoneBrowser {
                             }
 
                             @Override
+                            public BoneDockView.@Nullable TabPreview adjacentTab(int indexDelta) {
+                                if (!mActivity.areTabModelsInitialized()) return null;
+                                TabModel model =
+                                        mActivity.getTabModelSelector().getCurrentModel();
+                                if (model == null) return null;
+                                int from = model.index();
+                                if (from == TabModel.INVALID_TAB_INDEX) return null;
+                                int to = from + indexDelta;
+                                if (to < 0 || to >= model.getCount()) return null;
+                                Tab tab = model.getTabAt(to);
+                                if (tab == null || tab.isClosing()) return null;
+                                String lbl = labelForTab(tab);
+                                int sec =
+                                        lbl.isEmpty()
+                                                ? BoneChromeView.SECURITY_OK
+                                                : pillSecurity(tab);
+                                return new BoneDockView.TabPreview(
+                                        lbl,
+                                        true,
+                                        sec,
+                                        isSiteAdShieldActive(tab),
+                                        BonePinStore.isTabPinned(tab));
+                            }
+
+                            @Override
                             public void onDomainTap() {
                                 openSearch(/* newTab= */ false, null);
                             }
@@ -355,7 +380,13 @@ public final class BoneBrowser {
                     @Override
                     protected void onObservingDifferentTab(@Nullable Tab tab) {
                         attachScrollListener(tab);
-                        if (mChromeView != null) mChromeView.clearManualHide();
+                        if (mChromeView != null) {
+                            if (tab != null
+                                    && mLayouts.getActiveLayoutType() != LayoutType.TOOLBAR_SWIPE) {
+                                mChromeView.clearTabSwipe();
+                            }
+                            mChromeView.clearManualHide();
+                        }
                         syncLoadProgress(tab);
                         updateNav();
                         updateChrome();
@@ -712,8 +743,24 @@ public final class BoneBrowser {
         }
     }
 
+    private static String labelForTab(@Nullable Tab tab) {
+        if (tab == null) return "";
+        if (tab.isLoading()) {
+            String pending = displayHost(pendingOrVisibleUrl(tab));
+            if (!pending.isEmpty()) return pending;
+        }
+        if (isEmptyState(tab)) return "";
+        if (tab.isNativePage() && !tab.getTitle().isEmpty()) {
+            return tab.getTitle();
+        }
+        return displayHost(tab.getUrl());
+    }
+
     private boolean isCurrentSiteAdShieldActive() {
-        Tab tab = currentTab();
+        return isSiteAdShieldActive(currentTab());
+    }
+
+    private boolean isSiteAdShieldActive(@Nullable Tab tab) {
         if (tab == null || tab.isDestroyed() || tab.isClosing() || isEmptyState(tab) || tab.isNativePage()) {
             return true;
         }
