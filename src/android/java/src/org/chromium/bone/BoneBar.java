@@ -63,16 +63,23 @@ public final class BoneBar {
 
     private static final WeakHashMap<View, Host> sHosts = new WeakHashMap<>();
 
-    /** Whether Bone's dock owns the phone toolbar in {@code context}'s activity. */
-    public static boolean isInstalledIn(Context context) {
+    private static @Nullable Host hostFor(Context context) {
+        if (sHosts.isEmpty()) return null;
         Activity activity = ContextUtils.activityFromContext(context);
-        if (activity == null) return false;
-        for (View toolbar : sHosts.keySet()) {
-            if (toolbar != null && ContextUtils.activityFromContext(toolbar.getContext()) == activity) {
-                return true;
+        if (activity == null) return null;
+        for (var entry : sHosts.entrySet()) {
+            View toolbar = entry.getKey();
+            if (toolbar != null
+                    && ContextUtils.activityFromContext(toolbar.getContext()) == activity) {
+                return entry.getValue();
             }
         }
-        return false;
+        return null;
+    }
+
+    /** Whether Bone's dock owns the phone toolbar in {@code context}'s activity. */
+    public static boolean isInstalledIn(Context context) {
+        return hostFor(context) != null;
     }
 
     /**
@@ -150,18 +157,34 @@ public final class BoneBar {
         return requested;
     }
 
-    private static boolean isSearchVisibleIn(Context context) {
-        Activity activity = ContextUtils.activityFromContext(context);
-        if (activity == null) return false;
-        for (var entry : sHosts.entrySet()) {
-            View toolbar = entry.getKey();
-            if (toolbar != null
-                    && entry.getValue().searchVisible
-                    && ContextUtils.activityFromContext(toolbar.getContext()) == activity) {
-                return true;
+    /**
+     * Whether {@code ToolbarControlContainer} should pass touches through to views behind it
+     * because Bone owns the phone toolbar and no upstream control child is currently visible.
+     */
+    public static boolean passesThroughControlsTouch(
+            ViewGroup controls, @Nullable ViewGroup toolbarContainer) {
+        Host host = hostFor(controls.getContext());
+        if (host == null || host.searchVisible) return false;
+        if (toolbarContainer != null) {
+            for (int i = 0; i < toolbarContainer.getChildCount(); i++) {
+                View child = toolbarContainer.getChildAt(i);
+                if (child != null && child.getVisibility() == View.VISIBLE) return false;
             }
         }
-        return false;
+        for (int i = 0; i < controls.getChildCount(); i++) {
+            View child = controls.getChildAt(i);
+            if (child != null
+                    && child != toolbarContainer
+                    && child.getVisibility() == View.VISIBLE) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isSearchVisibleIn(Context context) {
+        Host host = hostFor(context);
+        return host != null && host.searchVisible;
     }
 
     /** Upstream's address-field colour, forwarded to BoneChromeView for theme/incognito sync. */
@@ -217,16 +240,8 @@ public final class BoneBar {
 
     /** Returns the live bottom clearance (px) for BoneToast in {@code context}'s activity. */
     public static int toastClearance(Context context) {
-        Activity activity = ContextUtils.activityFromContext(context);
-        if (activity == null) return 0;
-        for (var entry : sHosts.entrySet()) {
-            View toolbar = entry.getKey();
-            if (toolbar != null
-                    && ContextUtils.activityFromContext(toolbar.getContext()) == activity) {
-                return entry.getValue().toastClearancePx;
-            }
-        }
-        return 0;
+        Host host = hostFor(context);
+        return host == null ? 0 : host.toastClearancePx;
     }
 
     /**
