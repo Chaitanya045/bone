@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
-index 0ff82a394de7859b348e7d3ecc46bd0c20f26b58..99c61f57c73a50cfa6f9298b872f5f605be730df 100644
+index 0ff82a394de7859b348e7d3ecc46bd0c20f26b58..fa01fa3b075202416f8f9b9c1a299876968799c9 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
 @@ -60,6 +60,7 @@ import org.chromium.base.TraceEvent;
@@ -33,7 +33,15 @@ index 0ff82a394de7859b348e7d3ecc46bd0c20f26b58..99c61f57c73a50cfa6f9298b872f5f60
          if (mCurrentLocationBarColor == color) return;
          mCurrentLocationBarColor = color;
          mLocationBarBackground.setBackgroundColor(color);
-@@ -3104,6 +3112,7 @@ public class ToolbarPhone extends ToolbarLayout
+@@ -1945,6 +1953,7 @@ public class ToolbarPhone extends ToolbarLayout
+      * #drawLocationBar(Canvas, long)}.
+      */
+     private boolean shouldDrawLocationBarBackground() {
++        if (BoneBar.isSearchVisible(getContext())) return false; // Bone: search pill draws its own surface.
+         return (mLocationBar.getPhoneCoordinator().getAlpha() > 0
+                         || mForceDrawLocationBarBackground)
+                 && !mTextureCaptureMode;
+@@ -3104,6 +3113,7 @@ public class ToolbarPhone extends ToolbarLayout
      /** Returns whether the toolbar hairline should be drawn. */
      @Override
      protected boolean shouldDrawHairline() {

@@ -3,8 +3,9 @@ name: Bone UI v3 Android architecture
 description: How Bone UI v3 maps onto Chromium 160 Android with zero additional upstream patches
 ---
 
-Implemented on pinned Chromium `160.0.8195.35` with **zero additional upstream Chromium patches** — every v3 file lives
-under `src/android/` and is registered in `src/android/chrome_java_sources.gni` and `src/android/BUILD.gn`.
+Implemented on pinned Chromium `160.0.8195.35` with only a single 1-line addition to the already-patched
+`ToolbarPhone.java` (`shouldDrawLocationBarBackground()` returns false while Bone Search is visible) — every v3 file
+lives under `src/android/` and is registered in `src/android/chrome_java_sources.gni` and `src/android/BUILD.gn`.
 
 ## Module Map (`src/android/`)
 
@@ -29,22 +30,22 @@ under `src/android/` and is registered in `src/android/chrome_java_sources.gni` 
   - **Seamless in-place cross-morph**: stays locked at `translationY = 0` (no dip-down or bounce-up) while cross-fading
     with `BoneSwitcherLayout`'s identical `54dp` bottom bar.
 - **`BoneControlCenter.java`**:
-  - Full-width, edge-to-edge modal bottom sheet (`leftMargin = rightMargin = bottomMargin = 0`, top-only `28dp` corner
-    radii, bottom padding absorbing nav-bar insets) driven by an interruptible 120Hz `BoneSpring` (`mSheetY`) supporting
-    elastic overscroll up (`0.18x`), drag from anywhere on the sheet, and a natural half/peek detent when dragged
-    partially down.
-  - Real Chromium 160 APIs (verified in source):
-    - `WebsitePreferenceBridge.getContentSetting/setContentSettingDefaultScope(..., ContentSettingsType.ADS, ...)` for
-      per-site `Ad Shield` (`Active` / `Paused` — never shows a blocked count).
-    - `WebContentsDarkModeController.isGlobalUserSettingsEnabled/setGlobalUserSettings(profile.getOriginalProfile(), ...)`
-      + `webContents.notifyRendererPreferenceUpdate()` for `Darken Sites` (uses original profile so Incognito toggles
-      persist instead of being dropped by `DefaultProvider`).
-    - `DesktopSiteUtils.setRequestDesktopSiteContentSettingsForUrl` + `TabUtils.switchUserAgent` for `Desktop Site`.
-    - `BonePinStore.pinTab/unpin` for `Pin Tab` (`Protect from close`).
-    - Phone-compatible non-browser `PackageManager` `ACTION_VIEW` resolution (filtering out browsers via a probe query +
-      `FLAG_ACTIVITY_REQUIRE_NON_BROWSER` on API 35+) for conditional `Open in <App>` (upstream `OpenInAppDelegate` is
-      desktop-only on 160).
-    - `HistoryManagerUtils`, `DownloadUtils`, `SettingsNavigationFactory` for footer shortcuts.
+  - Full-width, edge-to-edge theme-aware modal bottom sheet (Dark `#15151A`, Light `#F5F5F8`, Private `#1A1426`, zero
+    fake gloss gradient, `FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS` with transparent status/nav bars) driven by an
+    interruptible 120Hz `BoneSpring` (`mSheetY`). Single-motion drag down (`>28%` or `>450dp/s`) dismisses completely
+    with zero half-way detent; elastic overscroll up (`0.12x`). Browsing dock hides cleanly via
+    `BoneChromeView.setControlCenterOpen(true)` while open.
+  - Balanced 3-section hierarchy (zero duplicates):
+    1. Header: adaptive favicon + domain + title (temporarily flashes inline feedback on copy/toggle) + circular Copy &
+       Share buttons.
+    2. Uniform 1x4 quick-toggle row: `Shield`, `Darken`, `Desktop`, `Pin` (equal proportions, restrained translucent
+       active tints).
+    3. Single grouped action list card (`50dp` uniform rows with leading vector icons & chevrons): `Find in Page`,
+       conditional `Open in <App>`, `History`, `Downloads`, `Settings`.
+- **`BoneMenu.java`**:
+  - Unified theme-aware floating popover menu replacing both Switcher stock `AlertDialog`s and browsing dock
+    `BasicListMenu`s. Opens cleanly above its anchor (never covering the dock), with uniform `1.75dp` vector icons,
+    concise single-line labels, and soft coral destructive tinting.
 - **`BonePinStore.java`**:
   - Persistent `SharedPreferences("bone_pins_v1")` store for pinned tabs plus Settings-only `pruneInactiveTabs()`
     (`Off / 30d / 60d / 90d`, default `30d`; never prunes active, empty-state, incognito, or pinned tabs).
@@ -62,25 +63,34 @@ under `src/android/` and is registered in `src/android/chrome_java_sources.gni` 
     + `dragTabs`, so swiping up-and-sideways in one continuous arc lands straight on the adjacent tab.
   - **In-place bottom bar cross-morph**: `mBottomStack` stays anchored at `translationY = 0` at the exact same pixel
     position as the browsing dock.
-  - 3-bucket switcher chrome (`Tabs | Private | Closed`) with continuous `mBucketPos` spring, plus long-press context
-    menus on tab cards (`Pin/Unpin`, `Copy Link`, `Share`, `Duplicate`, `Close`, `Close Other`), segment tabs, `+`
-    button, and `Closed` history rows.
+  - **1:1 sliding card title & domain deck**: `mFocusDeck` hosts two `FocusSlot` views driven continuously by `mPos.x`
+    (`floor(mPos.x)` and `floor(mPos.x) + 1`), gliding 1:1 horizontally with cards under the finger and yielding cleanly
+    whenever `BoneToast.isAnyShowing()` is true so toast text never collides with card titles.
+  - **Clean materials**: zero fake top-to-bottom white gloss gradients anywhere (dock, search, switcher, control center,
+    toasts); Chromium's stock `R.id.toolbar_progress_bar` is hidden in `BoneBrowser.init()` so no stray 2px line appears
+    at the bottom of the Switcher.
+  - 3-bucket switcher chrome (`Tabs | Private | Closed`) with continuous `mBucketPos` spring, plus unified `BoneMenu`
+    long-press menus on tab cards, segment tabs, `+` button, and `Closed` history rows.
 - **`BoneSearchController.java` + `BoneSettings.java` + `BoneBrowser.java` + `BoneToast.java`**:
   - **`BoneSearchController`**:
     - Instant keyboard focus on tap (defers thumbnail capture off the tap frame; synchronously reveals `mToolbar`, starts
       fusebox input, focuses `mUrlBar`, and calls `showKeyboard`).
-    - Translucent dark frosted scrim (`0x7E0A0A0F` / `0x94140D22`) with transparent `OmniboxSuggestionsContainer` &
-      `RecyclerView` so the live webpage stays visible underneath; tapping blank dimmed area above suggestions dismisses
-      Search immediately.
-    - Floating frosted-glass search capsule matching `BoneDockView`: clears `ToolbarPhone.getBackgroundDrawable()` via
-      `OnPreDrawListener`, hides `toolbar_hairline`, clips `mToolbar` to a `12dp`-inset pill outline, and applies a
-      matching top specular sheen + hairline glass rim foreground.
+    - Clean plain translucent search capsule (`0xEE1B1B22` dark / `0xF5F5F5F8` light / `0xF0221933` private) with zero
+      gloss gradient and zero inner Chromium box (`ToolbarPhone.shouldDrawLocationBarBackground()` returns false while
+      search is visible). `enforceSearchPillInsets()` keeps `location_bar` padded strictly inside the `12dp`-inset
+      capsule (`18dp` start, `20dp` end) so the leading icon and trailing mic / clear buttons sit symmetrically inside.
   - **`BoneToast`**:
     - Window-coordinate bottom clearance (`BoneChromeView` reports `windowBottom - activeBarTopY`, converted cleanly to
       any snackbar parent including `wrap_content` `BottomContainer`), clamped against full window height (not
       `parent.getHeight()`). Sits `12dp` above the keyboard on web forms, `68dp` above the keyboard only when Bone Search
-      is visible, and `12dp` above the `54dp` browsing dock / switcher bar at rest.
-  - **`BoneSettings`**: hides Chromium's conflicting 7-day `archive_settings_entrypoint` in `TabsSettings`, adds
-    `"Auto-close inactive tabs"` (`Off / 30d / 60d / 90d`), and adds `"Accent color"` to `AppearanceSettingsFragment`.
-  - **`BoneBrowser`**: wires `BoneAccent`, `BoneControlCenter`, `BonePinStore` lifecycle + startup pruning, dock
-    long-press menus, and static bridges (`openScanFrom`, `openSearchFrom`, `shareTabFrom`, `showSnackbarFrom`).
+      is visible, and `12dp` above the `54dp` browsing dock / switcher bar at rest. Exposes `isAnyShowing()` /
+      `addVisibilityListener()` so Switcher focus labels yield cleanly while a toast is visible.
+  - **`BoneSettings`**:
+    - Harmonizes `SettingsActivity` (obsidian `#0D0D11` / alabaster `#F2F2F6` canvas, `#17171E` / `#FFFFFF` containment
+      cards, neutral category labels, monochrome icons, Bone-accented switches/radios) to match Bone's design system.
+    - Replaces stock `AlertDialog` pickers with native Bone bottom sheets: a 4x2 visual circular swatch grid for
+      `"Accent color"` (with live swatch icon on the Appearance row) and a grouped list sheet for `"Auto-close inactive
+      tabs"` (`Off / 30d / 60d / 90d`).
+  - **`BoneBrowser`**: wires `BoneAccent`, `BoneControlCenter`, `BoneMenu`, `BonePinStore` lifecycle + startup pruning,
+    hides Chromium's stock progress bar, and exposes static bridges (`openScanFrom`, `openSearchFrom`, `shareTabFrom`,
+    `showSnackbarFrom`).

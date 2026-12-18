@@ -4,9 +4,6 @@
 
 package org.chromium.bone;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
@@ -15,7 +12,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
-import android.net.Uri;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -30,8 +27,8 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -45,7 +42,6 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -68,8 +64,6 @@ import org.chromium.chrome.browser.share.ShareDelegate;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab.TabFavicon;
 import org.chromium.chrome.browser.tab.TabUtils;
-import org.chromium.chrome.browser.ui.messages.snackbar.Snackbar;
-import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager.SnackbarController;
 import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
 import org.chromium.components.content_settings.ContentSetting;
 import org.chromium.components.content_settings.ContentSettingsType;
@@ -78,43 +72,27 @@ import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.base.Clipboard;
 import org.chromium.url.GURL;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Bone v3's frosted liquid-glass bottom Control Center card (replaces Chrome's legacy kebab menu
- * on phones).
+ * Bone's Control Center bottom sheet — rethought from scratch for calm hierarchy, uniform
+ * proportions, zero duplicate actions, and one-motion swipe-down dismissal (no half-way detent).
  *
- * <p>Locked v3 feature set:
- * <ul>
- *   <li>Header: page favicon, domain, title, Copy URL, Share.
- *   <li>2x2 quick toggles: Ad Shield (Active / Paused — never a blocked counter), Darken Sites,
- *       Desktop Site, Pin Tab (Arc-style persistent pin).
- *   <li>Action rows: Find in Page, Open in App (shown only when an installed app handles the URL),
- *       Scan QR Code.
- *   <li>Footer: History, Downloads, Settings.
- * </ul>
+ * <p>Structure:
+ * <ol>
+ *   <li>Header: adaptive favicon, domain, page title, Copy Link &amp; Share icon buttons.
+ *   <li>1x4 Quick Toggles: Shield, Darken, Desktop, Pin (equal proportions, restrained active
+ *       tints).
+ *   <li>Grouped Action List: Find in Page, Open in App (when applicable), History, Downloads,
+ *       Settings — uniform 50dp rows with crisp leading icons and subtle chevrons.
+ * </ol>
  */
 @NullMarked
 final class BoneControlCenter {
-    private static final int SCRIM_COLOR = 0x7A000000;
-    private static final int CARD_BG = 0xF514151B;
-    private static final int CARD_RIM = 0x2AFFFFFF;
-    private static final int CARD_SHEEN_TOP = 0x1EFFFFFF;
-    private static final int HANDLE_COLOR = 0x3DFFFFFF;
-    private static final int INK = 0xFFF5F5F8;
-    private static final int MUTED = 0x99F5F5F8;
-    private static final int TILE_OFF_BG = 0x16FFFFFF;
-    private static final int TILE_ON_BG = 0xFFF4F4F6;
-    private static final int TILE_ON_INK = 0xFF141418;
-    private static final int TILE_ON_MUTED = 0xA8141418;
-    private static final int RIPPLE_DARK = 0x26FFFFFF;
-    private static final int RIPPLE_LIGHT = 0x22000000;
-
     interface Host {
-        void onScanQr();
-
         void onPinsChanged();
 
         default void onDismissed() {}
@@ -124,14 +102,28 @@ final class BoneControlCenter {
     private final @Nullable Tab mTab;
     private final Host mHost;
     private final float mDp;
+    private final boolean mDark;
+    private final boolean mIncognito;
+
+    // Theme palette.
+    private final int mSheetBg;
+    private final int mSheetRim;
+    private final int mHandleColor;
+    private final int mInk;
+    private final int mMuted;
+    private final int mSurface;
+    private final int mDivider;
+    private final int mRipple;
+
     private final Dialog mDialog;
-    private final FrameLayout mRoot;
     private final View mScrim;
-    private final DragDismissCard mCard;
+    private final DragSheet mSheet;
     private final ScrollView mBodyScroll;
     private final LinearLayout mBody;
-    private final TextView mInlineToast;
-    private final Runnable mHideInlineToast;
+    private @Nullable TextView mHeaderSubtitle;
+    private @Nullable String mHeaderBaseSubtitle;
+    private final Runnable mRestoreSubtitle = this::restoreHeaderSubtitle;
+
     private final BoneSpring mSheetY = new BoneSpring(0f, 0.5f);
     private final Runnable mSpringFrame = this::stepSheetSpring;
     private boolean mSpringQueued;
@@ -141,11 +133,10 @@ final class BoneControlCenter {
     private boolean mDismissing;
     private int mNavBottomPx;
 
-    // Live toggle state holders so tapping updates immediately without closing the card.
-    private @Nullable ToggleTile mAdTile;
-    private @Nullable ToggleTile mDarkTile;
-    private @Nullable ToggleTile mDesktopTile;
-    private @Nullable ToggleTile mPinTile;
+    private @Nullable QuickToggle mAdToggle;
+    private @Nullable QuickToggle mDarkToggle;
+    private @Nullable QuickToggle mDesktopToggle;
+    private @Nullable QuickToggle mPinToggle;
 
     static @Nullable BoneControlCenter show(
             ChromeActivity activity, @Nullable Tab tab, Host host) {
@@ -160,6 +151,41 @@ final class BoneControlCenter {
         mTab = tab;
         mHost = host;
         mDp = activity.getResources().getDisplayMetrics().density;
+        mIncognito = tab != null && !tab.isDestroyed() && tab.isIncognitoBranded();
+        boolean night =
+                (activity.getResources().getConfiguration().uiMode
+                                & Configuration.UI_MODE_NIGHT_MASK)
+                        == Configuration.UI_MODE_NIGHT_YES;
+        mDark = night || mIncognito;
+
+        if (mIncognito) {
+            mSheetBg = 0xFF1A1426;
+            mSheetRim = 0x33A78BFA;
+            mHandleColor = 0x3DF4F4F8;
+            mInk = 0xFFF5F5F8;
+            mMuted = 0x94F5F5F8;
+            mSurface = 0x16FFFFFF;
+            mDivider = 0x16FFFFFF;
+            mRipple = 0x24FFFFFF;
+        } else if (mDark) {
+            mSheetBg = 0xFF15151A;
+            mSheetRim = 0x1FFFFFFF;
+            mHandleColor = 0x38FFFFFF;
+            mInk = 0xFFF4F4F7;
+            mMuted = 0x8CF4F4F7;
+            mSurface = 0x13FFFFFF;
+            mDivider = 0x12FFFFFF;
+            mRipple = 0x22FFFFFF;
+        } else {
+            mSheetBg = 0xFFF5F5F8;
+            mSheetRim = 0x14000000;
+            mHandleColor = 0x2E000000;
+            mInk = 0xFF141418;
+            mMuted = 0x80141418;
+            mSurface = 0xFFFFFFFF;
+            mDivider = 0x12000000;
+            mRipple = 0x16000000;
+        }
 
         boolean hasWebPage =
                 tab != null
@@ -176,27 +202,27 @@ final class BoneControlCenter {
         root.setClipToPadding(false);
 
         mScrim = new View(activity);
-        mScrim.setBackgroundColor(SCRIM_COLOR);
+        mScrim.setBackgroundColor(mDark ? 0x7A000000 : 0x52000000);
         mScrim.setAlpha(0f);
         mScrim.setOnClickListener(v -> animateDismiss(null));
         root.addView(mScrim, new FrameLayout.LayoutParams(-1, -1));
 
-        mCard = new DragDismissCard(activity);
-        mCard.setOrientation(LinearLayout.VERTICAL);
-        mCard.setClickable(true);
-        applyCardSurface(mCard, mDp);
-        mCard.setPadding(dp(16), dp(10), dp(16), dp(20));
+        mSheet = new DragSheet(activity);
+        mSheet.setOrientation(LinearLayout.VERTICAL);
+        mSheet.setClickable(true);
+        applySheetSurface(mSheet);
+        mSheet.setPadding(dp(16), dp(10), dp(16), dp(20));
 
-        // Grab handle (stays outside scroll so it is always draggable).
+        // Subtle drag handle.
         View handle = new View(activity);
         GradientDrawable handleBg = new GradientDrawable();
         handleBg.setCornerRadius(dp(2));
-        handleBg.setColor(HANDLE_COLOR);
+        handleBg.setColor(mHandleColor);
         handle.setBackground(handleBg);
         LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(36), dp(4));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = dp(10);
-        mCard.addView(handle, handleLp);
+        handleLp.bottomMargin = dp(14);
+        mSheet.addView(handle, handleLp);
 
         mBodyScroll = new ScrollView(activity);
         mBodyScroll.setVerticalScrollBarEnabled(false);
@@ -204,105 +230,83 @@ final class BoneControlCenter {
         mBody = new LinearLayout(activity);
         mBody.setOrientation(LinearLayout.VERTICAL);
         mBodyScroll.addView(mBody, new FrameLayout.LayoutParams(-1, -2));
-        mCard.addView(mBodyScroll, new LinearLayout.LayoutParams(-1, -2));
+        mSheet.addView(mBodyScroll, new LinearLayout.LayoutParams(-1, -2));
 
-        // Header: favicon + domain + title + Copy + Share.
-        mBody.addView(buildHeader(activity, tab, hasWebPage), new LinearLayout.LayoutParams(-1, -2));
+        // 1. Page Header: favicon + domain + title + Copy + Share.
+        LinearLayout header = buildHeader(activity, tab, hasWebPage);
+        LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(-1, -2);
+        headLp.bottomMargin = dp(16);
+        mBody.addView(header, headLp);
 
-        // Hairline divider.
-        View divider = new View(activity);
-        divider.setBackgroundColor(0x18FFFFFF);
-        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
-        divLp.topMargin = dp(10);
-        divLp.bottomMargin = dp(12);
-        mBody.addView(divider, divLp);
-
-        // 2x2 Quick-Toggle Grid.
-        LinearLayout row1 = new LinearLayout(activity);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        mAdTile =
-                new ToggleTile(
+        // 2. Uniform 1x4 Quick Toggles Row: Shield | Darken | Desktop | Pin.
+        LinearLayout toggleRow = new LinearLayout(activity);
+        toggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        mAdToggle =
+                new QuickToggle(
                         activity,
-                        TileIcon.SHIELD,
-                        "Ad Shield",
+                        SheetIcon.SHIELD,
+                        "Shield",
                         hasWebPage && profile != null,
+                        true,
                         this::toggleAdShield);
-        mDarkTile =
-                new ToggleTile(
+        mDarkToggle =
+                new QuickToggle(
                         activity,
-                        TileIcon.MOON,
-                        "Darken Sites",
+                        SheetIcon.MOON,
+                        "Darken",
                         profile != null,
+                        false,
                         this::toggleDarkenSites);
-        LinearLayout.LayoutParams halfL = new LinearLayout.LayoutParams(0, dp(62), 1f);
-        halfL.setMarginEnd(dp(8));
-        row1.addView(mAdTile.root, halfL);
-        row1.addView(mDarkTile.root, new LinearLayout.LayoutParams(0, dp(62), 1f));
-        LinearLayout.LayoutParams row1Lp = new LinearLayout.LayoutParams(-1, -2);
-        row1Lp.bottomMargin = dp(8);
-        mBody.addView(row1, row1Lp);
-
-        LinearLayout row2 = new LinearLayout(activity);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        mDesktopTile =
-                new ToggleTile(
+        mDesktopToggle =
+                new QuickToggle(
                         activity,
-                        TileIcon.DESKTOP,
-                        "Desktop Site",
+                        SheetIcon.DESKTOP,
+                        "Desktop",
                         hasWebPage && tab != null && tab.getWebContents() != null,
+                        false,
                         this::toggleDesktopSite);
         boolean canPin = hasWebPage && tab != null && !tab.isIncognitoBranded();
-        mPinTile =
-                new ToggleTile(
-                        activity, TileIcon.PIN, "Pin Tab", canPin, this::togglePinTab);
-        LinearLayout.LayoutParams halfL2 = new LinearLayout.LayoutParams(0, dp(62), 1f);
-        halfL2.setMarginEnd(dp(8));
-        row2.addView(mDesktopTile.root, halfL2);
-        row2.addView(mPinTile.root, new LinearLayout.LayoutParams(0, dp(62), 1f));
-        LinearLayout.LayoutParams row2Lp = new LinearLayout.LayoutParams(-1, -2);
-        row2Lp.bottomMargin = dp(10);
-        mBody.addView(row2, row2Lp);
+        mPinToggle =
+                new QuickToggle(
+                        activity, SheetIcon.PIN, "Pin", canPin, false, this::togglePinTab);
+
+        QuickToggle[] toggles = new QuickToggle[] {mAdToggle, mDarkToggle, mDesktopToggle, mPinToggle};
+        for (int i = 0; i < toggles.length; i++) {
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(70), 1f);
+            if (i < toggles.length - 1) tlp.setMarginEnd(dp(8));
+            toggleRow.addView(toggles[i].root, tlp);
+        }
+        LinearLayout.LayoutParams toggleRowLp = new LinearLayout.LayoutParams(-1, -2);
+        toggleRowLp.bottomMargin = dp(14);
+        mBody.addView(toggleRow, toggleRowLp);
 
         syncToggles();
 
-        // Compact action rows.
+        // 3. Single Grouped List Card: uniform 50dp rows, zero duplicates.
+        List<RowSpec> rows = new ArrayList<>();
         if (hasWebPage && tab != null && tab.getWebContents() != null) {
-            addActionRow(
-                    activity,
-                    TileIcon.FIND,
-                    "Find in Page",
-                    null,
-                    () -> mActivity.onOptionsItemSelected(R.id.find_in_page_id, null));
+            rows.add(
+                    new RowSpec(
+                            SheetIcon.FIND,
+                            "Find in Page",
+                            false,
+                            () -> mActivity.onOptionsItemSelected(R.id.find_in_page_id, null)));
         }
-
-        // Open in App — ONLY shown when a non-browser installed app handles the URL (never inline).
         AppHandler appHandler =
                 hasWebPage && tab != null ? resolveInstalledApp(activity, tab.getUrl()) : null;
         if (appHandler != null) {
-            addActionRow(
-                    activity,
-                    TileIcon.OPEN_APP,
-                    "Open in " + appHandler.appName,
-                    "Installed",
-                    appHandler.launch);
+            rows.add(
+                    new RowSpec(
+                            SheetIcon.OPEN_APP,
+                            "Open in " + appHandler.appName,
+                            true,
+                            appHandler.launch));
         }
-
-        addActionRow(activity, TileIcon.QR, "Scan QR Code", "Camera", mHost::onScanQr);
-
-        // Footer: History · Downloads · Settings.
-        View footDiv = new View(activity);
-        footDiv.setBackgroundColor(0x16FFFFFF);
-        LinearLayout.LayoutParams footDivLp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
-        footDivLp.topMargin = dp(4);
-        footDivLp.bottomMargin = dp(10);
-        mBody.addView(footDiv, footDivLp);
-
-        LinearLayout footer = new LinearLayout(activity);
-        footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.addView(
-                makeFooterButton(
-                        activity,
+        rows.add(
+                new RowSpec(
+                        SheetIcon.HISTORY,
                         "History",
+                        true,
                         () -> {
                             Profile p = resolveProfile(mActivity, mTab);
                             if (p != null) {
@@ -311,12 +315,12 @@ final class BoneControlCenter {
                             } else {
                                 mActivity.onOptionsItemSelected(R.id.open_history_menu_id, null);
                             }
-                        }),
-                footerLp(true));
-        footer.addView(
-                makeFooterButton(
-                        activity,
+                        }));
+        rows.add(
+                new RowSpec(
+                        SheetIcon.DOWNLOADS,
                         "Downloads",
+                        true,
                         () -> {
                             Profile p = resolveProfile(mActivity, mTab);
                             DownloadUtils.showDownloadManager(
@@ -324,61 +328,24 @@ final class BoneControlCenter {
                                     mTab,
                                     p != null ? p.getOtrProfileId() : null,
                                     DownloadOpenSource.MENU);
-                        }),
-                footerLp(true));
-        footer.addView(
-                makeFooterButton(
-                        activity,
+                        }));
+        rows.add(
+                new RowSpec(
+                        SheetIcon.SETTINGS,
                         "Settings",
+                        true,
                         () ->
                                 SettingsNavigationFactory.createSettingsNavigation()
-                                        .startSettings(mActivity)),
-                footerLp(false));
-        mBody.addView(footer, new LinearLayout.LayoutParams(-1, -2));
+                                        .startSettings(mActivity)));
+
+        mBody.addView(buildGroupedList(activity, rows), new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout.LayoutParams cardLp =
                 new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        cardLp.leftMargin = 0;
-        cardLp.rightMargin = 0;
-        cardLp.bottomMargin = 0;
-        mRoot = root;
-        root.addView(mCard, cardLp);
-
-        // Inline frosted toast pill shown inside the Dialog window so toggles that keep the sheet
-        // open (e.g. Pin Tab) show feedback above the sheet instead of behind it.
-        mInlineToast = new TextView(activity);
-        mInlineToast.setTextColor(0xFFF4F4F6);
-        mInlineToast.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        mInlineToast.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        mInlineToast.setSingleLine(true);
-        mInlineToast.setEllipsize(TextUtils.TruncateAt.END);
-        mInlineToast.setPadding(dp(18), dp(10), dp(18), dp(10));
-        GradientDrawable toastBg = new GradientDrawable();
-        toastBg.setCornerRadius(dp(22));
-        toastBg.setColor(0xEB16161B);
-        toastBg.setStroke(Math.max(1, dp(1)), 0x2EFFFFFF);
-        mInlineToast.setBackground(toastBg);
-        mInlineToast.setElevation(dp(14));
-        mInlineToast.setVisibility(View.GONE);
-        mInlineToast.setAlpha(0f);
-        FrameLayout.LayoutParams toastLp =
-                new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        toastLp.topMargin = dp(56);
-        root.addView(mInlineToast, toastLp);
-        mHideInlineToast =
-                () ->
-                        mInlineToast
-                                .animate()
-                                .alpha(0f)
-                                .setDuration(160)
-                                .withEndAction(() -> mInlineToast.setVisibility(View.GONE))
-                                .start();
+        root.addView(mSheet, cardLp);
 
         root.setOnApplyWindowInsetsListener(
                 (v, insets) -> {
@@ -389,29 +356,22 @@ final class BoneControlCenter {
                     int sideR = Math.max(nav.right, cutout.right);
                     int top = Math.max(status.top, cutout.top) + dp(24);
                     mNavBottomPx = Math.max(nav.bottom, cutout.bottom);
-                    // Edge-to-edge full width on phones; capped cleanly only on wide tablets/landscape.
                     int screenW = activity.getResources().getDisplayMetrics().widthPixels;
                     int targetW =
-                            screenW > dp(560) ? dp(480) : ViewGroup.LayoutParams.MATCH_PARENT;
+                            screenW > dp(560) ? dp(460) : ViewGroup.LayoutParams.MATCH_PARENT;
                     FrameLayout.LayoutParams lp =
-                            (FrameLayout.LayoutParams) mCard.getLayoutParams();
+                            (FrameLayout.LayoutParams) mSheet.getLayoutParams();
                     if (lp.width != targetW || lp.topMargin != top) {
                         lp.width = targetW;
                         lp.leftMargin = 0;
                         lp.rightMargin = 0;
                         lp.topMargin = top;
                         lp.bottomMargin = 0;
-                        mCard.setLayoutParams(lp);
+                        mSheet.setLayoutParams(lp);
                     }
-                    // Only apply side cutout padding when the sheet spans edge-to-edge; a centered
-                    // 480dp landscape card already sits clear of side cutouts.
                     int padL = targetW == ViewGroup.LayoutParams.MATCH_PARENT ? dp(16) + sideL : dp(16);
                     int padR = targetW == ViewGroup.LayoutParams.MATCH_PARENT ? dp(16) + sideR : dp(16);
-                    mCard.setPadding(padL, dp(10), padR, dp(18) + mNavBottomPx);
-                    if (mInlineToast.getLayoutParams() instanceof FrameLayout.LayoutParams tlp) {
-                        tlp.topMargin = Math.max(status.top, cutout.top) + dp(14);
-                        mInlineToast.setLayoutParams(tlp);
-                    }
+                    mSheet.setPadding(padL, dp(10), padR, dp(18) + mNavBottomPx);
                     return insets;
                 });
 
@@ -423,13 +383,16 @@ final class BoneControlCenter {
         mDialog.setOnDismissListener(
                 d -> {
                     stopSheetSpring();
-                    mInlineToast.removeCallbacks(mHideInlineToast);
+                    mSheet.removeCallbacks(mRestoreSubtitle);
                     mHost.onDismissed();
                 });
         Window window = mDialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
             window.setLayout(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.setDecorFitsSystemWindows(false);
@@ -440,10 +403,10 @@ final class BoneControlCenter {
             window.setAttributes(attrs);
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
-                // Dark scrim & sheet sit behind both system bars: keep both status icons and nav
-                // pill light even when the system is in Light mode.
+                int lightNav =
+                        mDark ? 0 : WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                 controller.setSystemBarsAppearance(
-                        0,
+                        lightNav,
                         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                                 | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
             }
@@ -455,85 +418,91 @@ final class BoneControlCenter {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
 
-        // 36dp rounded favicon / monogram badge.
         FrameLayout favBox = new FrameLayout(context);
         GradientDrawable favBg = new GradientDrawable();
-        favBg.setCornerRadius(dp(11));
+        favBg.setCornerRadius(dp(12));
         Bitmap favBmp = hasWebPage && tab != null ? TabFavicon.getBitmap(tab) : null;
-        String domain = hasWebPage && tab != null ? displayHost(tab.getUrl()) : "bone";
+        String domain = hasWebPage && tab != null ? displayHost(tab.getUrl()) : "Bone";
         String title =
                 hasWebPage && tab != null && !TextUtils.isEmpty(tab.getTitle())
                         ? tab.getTitle()
                         : (hasWebPage ? domain : "No open tab");
         if (favBmp != null) {
-            // Pick light backing only when the favicon's visible pixels are dark (black logos on
-            // transparent), and dark backing when the favicon itself is light/white (e.g. GitHub's
-            // dark-mode white octocat).
-            favBg.setColor(isDarkFavicon(favBmp) ? 0xEEF5F5F8 : 0x26FFFFFF);
+            int backing =
+                    isDarkFavicon(favBmp)
+                            ? (mDark ? 0xEEF5F5F8 : 0xFFFFFFFF)
+                            : (mDark ? 0x22FFFFFF : 0xFF202026);
+            favBg.setColor(backing);
+            if (!mDark && isDarkFavicon(favBmp)) {
+                favBg.setStroke(Math.max(1, dp(0.75f)), 0x14000000);
+            }
             favBox.setBackground(favBg);
             ImageView iv = new ImageView(context);
             iv.setImageDrawable(new BitmapDrawable(context.getResources(), favBmp));
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER);
-            favBox.addView(iv, ivLp);
+            favBox.addView(iv, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
         } else {
-            boolean incog = tab != null && tab.isIncognitoBranded();
             favBg.setColor(
-                    hasWebPage ? BoneAccent.buttonFill(context, true, incog) : 0xFF3F3F46);
-            favBg.setStroke(Math.max(1, dp(0.8f)), 0x2EFFFFFF);
+                    hasWebPage ? BoneAccent.buttonFill(context, mDark, mIncognito) : mSurface);
             favBox.setBackground(favBg);
             TextView mono = new TextView(context);
             mono.setText(domain.isEmpty() ? "B" : domain.substring(0, 1).toUpperCase());
-            mono.setTextColor(Color.WHITE);
+            mono.setTextColor(
+                    hasWebPage ? BoneAccent.iconOnButton(context, mDark, mIncognito) : mInk);
             mono.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             mono.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             mono.setGravity(Gravity.CENTER);
             favBox.addView(mono, new FrameLayout.LayoutParams(-1, -1));
         }
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(dp(36), dp(36));
-        favLp.setMarginEnd(dp(10));
+        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        favLp.setMarginEnd(dp(12));
         head.addView(favBox, favLp);
 
         LinearLayout info = new LinearLayout(context);
         info.setOrientation(LinearLayout.VERTICAL);
         TextView domView = new TextView(context);
         domView.setText(domain);
-        domView.setTextColor(INK);
-        domView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        domView.setTextColor(mInk);
+        domView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         domView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         domView.setSingleLine(true);
         domView.setEllipsize(TextUtils.TruncateAt.END);
+
         TextView titleView = new TextView(context);
         titleView.setText(title);
-        titleView.setTextColor(MUTED);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        titleView.setTextColor(mMuted);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
+        mHeaderSubtitle = titleView;
+        mHeaderBaseSubtitle = title;
+
         info.addView(domView);
         info.addView(titleView);
         LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(0, -2, 1f);
-        infoLp.setMarginEnd(dp(8));
+        infoLp.setMarginEnd(dp(10));
         head.addView(info, infoLp);
 
         if (hasWebPage && tab != null) {
             ImageButton copyBtn =
-                    makeCircleIconButton(
+                    makeHeaderAction(
                             context,
-                            new TileIcon(mDp, TileIcon.COPY),
+                            SheetIcon.COPY,
                             "Copy link",
                             () -> {
                                 Clipboard.getInstance().copyUrlToClipboard(tab.getUrl());
-                                BoneHaptics.tick(mCard);
-                                showQuickToast("Copied " + domain);
-                            });
+                                BoneHaptics.tick(mSheet);
+                                flashHeaderSubtitle("Link copied");
+                            },
+                            /* dismissOnTap= */ false);
             LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(dp(38), dp(38));
             copyLp.setMarginEnd(dp(8));
             head.addView(copyBtn, copyLp);
 
             ImageButton shareBtn =
-                    makeCircleIconButton(
+                    makeHeaderAction(
                             context,
-                            new TileIcon(mDp, TileIcon.SHARE),
+                            SheetIcon.SHARE,
                             "Share",
                             () -> {
                                 ShareDelegate share = mActivity.getShareDelegateSupplier().get();
@@ -543,10 +512,134 @@ final class BoneControlCenter {
                                             /* shareDirectly= */ false,
                                             ShareDelegate.ShareOrigin.OVERFLOW_MENU);
                                 }
-                            });
+                            },
+                            /* dismissOnTap= */ true);
             head.addView(shareBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
         }
         return head;
+    }
+
+    private void flashHeaderSubtitle(String status) {
+        if (mHeaderSubtitle == null) return;
+        mSheet.removeCallbacks(mRestoreSubtitle);
+        mHeaderSubtitle.setText(status);
+        mHeaderSubtitle.setTextColor(BoneAccent.highlight(mActivity, mDark, mIncognito));
+        mSheet.postDelayed(mRestoreSubtitle, 1_500);
+    }
+
+    private void restoreHeaderSubtitle() {
+        if (mHeaderSubtitle == null || mHeaderBaseSubtitle == null) return;
+        mHeaderSubtitle.setText(mHeaderBaseSubtitle);
+        mHeaderSubtitle.setTextColor(mMuted);
+    }
+
+    private ImageButton makeHeaderAction(
+            Context context,
+            int iconType,
+            String description,
+            Runnable action,
+            boolean dismissOnTap) {
+        SheetIcon icon = new SheetIcon(mDp, iconType);
+        icon.setColor(mInk);
+        ImageButton btn = new ImageButton(context);
+        btn.setImageDrawable(icon);
+        btn.setScaleType(ImageView.ScaleType.CENTER);
+        btn.setContentDescription(description);
+        btn.setBackground(makeRippleRounded(mSurface, mRipple, dp(19)));
+        btn.setOnClickListener(
+                v -> {
+                    if (dismissOnTap) {
+                        animateDismiss(action);
+                    } else {
+                        action.run();
+                    }
+                });
+        return btn;
+    }
+
+    private static final class RowSpec {
+        final int icon;
+        final String label;
+        final boolean chevron;
+        final Runnable action;
+
+        RowSpec(int icon, String label, boolean chevron, Runnable action) {
+            this.icon = icon;
+            this.label = label;
+            this.chevron = chevron;
+            this.action = action;
+        }
+    }
+
+    private LinearLayout buildGroupedList(Context context, List<RowSpec> rows) {
+        LinearLayout group = new LinearLayout(context);
+        group.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable groupBg = new GradientDrawable();
+        groupBg.setCornerRadius(dp(20));
+        groupBg.setColor(mSurface);
+        group.setBackground(groupBg);
+        group.setClipToOutline(true);
+        group.setOutlineProvider(
+                new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(20));
+                    }
+                });
+
+        for (int i = 0; i < rows.size(); i++) {
+            RowSpec spec = rows.get(i);
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), 0, dp(16), 0);
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(Color.WHITE);
+            row.setBackground(new RippleDrawable(ColorStateList.valueOf(mRipple), null, mask));
+            row.setClickable(true);
+            row.setOnClickListener(
+                    v -> {
+                        BoneHaptics.tick(v);
+                        animateDismiss(spec.action);
+                    });
+
+            ImageView iv = new ImageView(context);
+            SheetIcon ic = new SheetIcon(mDp, spec.icon);
+            ic.setColor(mInk);
+            iv.setImageDrawable(ic);
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+            icLp.setMarginEnd(dp(14));
+            row.addView(iv, icLp);
+
+            TextView tv = new TextView(context);
+            tv.setText(spec.label);
+            tv.setTextColor(mInk);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            if (spec.chevron) {
+                ImageView chev = new ImageView(context);
+                SheetIcon ch = new SheetIcon(mDp, SheetIcon.CHEVRON);
+                ch.setColor(mMuted);
+                chev.setImageDrawable(ch);
+                row.addView(chev, new LinearLayout.LayoutParams(dp(16), dp(16)));
+            }
+
+            group.addView(row, new LinearLayout.LayoutParams(-1, dp(50)));
+
+            if (i < rows.size() - 1) {
+                View div = new View(context);
+                div.setBackgroundColor(mDivider);
+                LinearLayout.LayoutParams divLp =
+                        new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.75f)));
+                divLp.setMarginStart(dp(50));
+                group.addView(div, divLp);
+            }
+        }
+        return group;
     }
 
     private void syncToggles() {
@@ -559,7 +652,7 @@ final class BoneControlCenter {
                         && !mTab.isNativePage()
                         && mTab.getUrl().isValid();
 
-        if (mAdTile != null) {
+        if (mAdToggle != null) {
             boolean adActive = true;
             if (hasWebPage && profile != null && mTab != null) {
                 @ContentSetting
@@ -568,27 +661,28 @@ final class BoneControlCenter {
                                 profile, ContentSettingsType.ADS, mTab.getUrl(), mTab.getUrl());
                 adActive = setting != ContentSetting.ALLOW;
             }
-            mAdTile.setState(adActive, adActive ? "Active" : "Paused");
+            mAdToggle.setLabel(adActive ? "Shield" : "Paused");
+            mAdToggle.setActive(adActive);
         }
-        if (mDarkTile != null) {
+        if (mDarkToggle != null) {
             Profile baseProfile = profile != null ? profile.getOriginalProfile() : null;
             boolean darkOn =
                     baseProfile != null
                             && WebContentsDarkModeController.isGlobalUserSettingsEnabled(
                                     baseProfile);
-            mDarkTile.setState(darkOn, darkOn ? "Active" : "Off");
+            mDarkToggle.setActive(darkOn);
         }
-        if (mDesktopTile != null) {
+        if (mDesktopToggle != null) {
             boolean desktopOn =
                     hasWebPage
                             && mTab != null
                             && TabUtils.isUsingDesktopUserAgent(mTab.getWebContents());
-            mDesktopTile.setState(desktopOn, desktopOn ? "Desktop" : "Mobile");
+            mDesktopToggle.setActive(desktopOn);
         }
-        if (mPinTile != null) {
+        if (mPinToggle != null) {
             boolean pinned = hasWebPage && BonePinStore.isTabPinned(mTab);
-            mPinTile.setLabel(pinned ? "Pinned" : "Pin Tab");
-            mPinTile.setState(pinned, pinned ? "Tap to unpin" : "Protect from close");
+            mPinToggle.setLabel(pinned ? "Pinned" : "Pin");
+            mPinToggle.setActive(pinned);
         }
     }
 
@@ -606,8 +700,9 @@ final class BoneControlCenter {
         WebsitePreferenceBridge.setContentSettingDefaultScope(
                 profile, ContentSettingsType.ADS, url, url, next);
         mTab.reload();
-        BoneHaptics.tick(mCard);
+        BoneHaptics.tick(mSheet);
         syncToggles();
+        flashHeaderSubtitle(currentlyActive ? "Ad Shield paused on this site" : "Ad Shield active");
     }
 
     private void toggleDarkenSites() {
@@ -618,8 +713,9 @@ final class BoneControlCenter {
         WebContentsDarkModeController.setGlobalUserSettings(baseProfile, !cur);
         WebContents wc = mTab != null && !mTab.isDestroyed() ? mTab.getWebContents() : null;
         if (wc != null) wc.notifyRendererPreferenceUpdate();
-        BoneHaptics.tick(mCard);
+        BoneHaptics.tick(mSheet);
         syncToggles();
+        flashHeaderSubtitle(!cur ? "Darken sites enabled" : "Darken sites off");
     }
 
     private void toggleDesktopSite() {
@@ -628,8 +724,9 @@ final class BoneControlCenter {
         boolean next = !mTab.getWebContents().getNavigationController().getUseDesktopUserAgent();
         DesktopSiteUtils.setRequestDesktopSiteContentSettingsForUrl(profile, mTab.getUrl(), next);
         TabUtils.switchUserAgent(mTab, next);
-        BoneHaptics.tick(mCard);
+        BoneHaptics.tick(mSheet);
         syncToggles();
+        flashHeaderSubtitle(next ? "Switched to Desktop site" : "Switched to Mobile site");
     }
 
     private void togglePinTab() {
@@ -637,58 +734,14 @@ final class BoneControlCenter {
         BonePinStore.Pin existing = BonePinStore.findByTabId(mTab.getId());
         if (existing != null) {
             BonePinStore.unpin(existing);
-            showQuickToast("Unpinned " + existing.shortLabel());
+            flashHeaderSubtitle("Unpinned tab");
         } else {
             BonePinStore.Pin created = BonePinStore.pinTab(mTab);
-            if (created != null) showQuickToast("Pinned " + created.shortLabel());
+            if (created != null) flashHeaderSubtitle("Pinned · Protected from swipe-close");
         }
-        BoneHaptics.tick(mCard);
+        BoneHaptics.tick(mSheet);
         syncToggles();
         mHost.onPinsChanged();
-    }
-
-    private void addActionRow(
-            Context context,
-            int iconType,
-            String label,
-            @Nullable String subtitle,
-            Runnable action) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), 0, dp(14), 0);
-        row.setBackground(makeRippleRounded(TILE_OFF_BG, RIPPLE_DARK, dp(14)));
-        row.setClickable(true);
-        row.setOnClickListener(v -> animateDismiss(action));
-
-        ImageView icon = new ImageView(context);
-        TileIcon drawable = new TileIcon(mDp, iconType);
-        drawable.setColor(INK);
-        icon.setImageDrawable(drawable);
-        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(20), dp(20));
-        icLp.setMarginEnd(dp(11));
-        row.addView(icon, icLp);
-
-        TextView tv = new TextView(context);
-        tv.setText(label);
-        tv.setTextColor(INK);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tv.setSingleLine(true);
-        tv.setEllipsize(TextUtils.TruncateAt.END);
-        row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        if (!TextUtils.isEmpty(subtitle)) {
-            TextView sub = new TextView(context);
-            sub.setText(subtitle);
-            sub.setTextColor(MUTED);
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            row.addView(sub, new LinearLayout.LayoutParams(-2, -2));
-        }
-
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, dp(45));
-        rowLp.bottomMargin = dp(6);
-        mBody.addView(row, rowLp);
     }
 
     private static final class AppHandler {
@@ -701,10 +754,6 @@ final class BoneControlCenter {
         }
     }
 
-    /**
-     * Resolves an installed non-browser Android app that handles {@code url} (e.g. YouTube,
-     * Reddit, Spotify, Maps). Returns null if only web browsers handle it.
-     */
     private static @Nullable AppHandler resolveInstalledApp(ChromeActivity activity, GURL url) {
         String spec = url.getSpec();
         if (!spec.startsWith("http://") && !spec.startsWith("https://")) return null;
@@ -746,37 +795,6 @@ final class BoneControlCenter {
         return null;
     }
 
-    private LinearLayout.LayoutParams footerLp(boolean marginEnd) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
-        if (marginEnd) lp.setMarginEnd(dp(6));
-        return lp;
-    }
-
-    private TextView makeFooterButton(Context context, String label, Runnable action) {
-        TextView btn = new TextView(context);
-        btn.setText(label);
-        btn.setTextColor(INK);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btn.setGravity(Gravity.CENTER);
-        btn.setBackground(makeRippleRounded(TILE_OFF_BG, RIPPLE_DARK, dp(12)));
-        btn.setClickable(true);
-        btn.setOnClickListener(v -> animateDismiss(action));
-        return btn;
-    }
-
-    private ImageButton makeCircleIconButton(
-            Context context, TileIcon icon, String description, Runnable action) {
-        icon.setColor(INK);
-        ImageButton btn = new ImageButton(context);
-        btn.setImageDrawable(icon);
-        btn.setScaleType(ImageView.ScaleType.CENTER);
-        btn.setContentDescription(description);
-        btn.setBackground(makeRippleRounded(TILE_OFF_BG, RIPPLE_DARK, dp(19)));
-        btn.setOnClickListener(v -> animateDismiss(action));
-        return btn;
-    }
-
     private Drawable makeRippleRounded(int fill, int ripple, int radiusPx) {
         GradientDrawable content = new GradientDrawable();
         content.setCornerRadius(radiusPx);
@@ -787,27 +805,17 @@ final class BoneControlCenter {
         return new RippleDrawable(ColorStateList.valueOf(ripple), content, mask);
     }
 
-    private void showQuickToast(String msg) {
-        if (mActivity.isActivityFinishingOrDestroyed()) return;
-        if (mDialog.isShowing() && !mDismissing) {
-            mInlineToast.removeCallbacks(mHideInlineToast);
-            mInlineToast.animate().cancel();
-            mInlineToast.setText(msg);
-            mInlineToast.setVisibility(View.VISIBLE);
-            mInlineToast.setAlpha(0f);
-            mInlineToast.setTranslationY(-dp(8));
-            mInlineToast.animate().alpha(1f).translationY(0f).setDuration(140).start();
-            mInlineToast.postDelayed(mHideInlineToast, 1_900);
-            return;
+    private Drawable makeRippleRoundedBordered(int fill, int stroke, int ripple, int radiusPx) {
+        GradientDrawable content = new GradientDrawable();
+        content.setCornerRadius(radiusPx);
+        content.setColor(fill);
+        if (stroke != Color.TRANSPARENT) {
+            content.setStroke(Math.max(1, dp(0.9f)), stroke);
         }
-        Snackbar sb =
-                Snackbar.make(
-                                msg,
-                                new SnackbarController() {},
-                                Snackbar.TYPE_NOTIFICATION,
-                                Snackbar.UMA_UNKNOWN)
-                        .setDuration(2_000);
-        mActivity.getSnackbarManager().showSnackbar(sb);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(radiusPx);
+        mask.setColor(Color.WHITE);
+        return new RippleDrawable(ColorStateList.valueOf(ripple), content, mask);
     }
 
     private static @Nullable Profile resolveProfile(ChromeActivity activity, @Nullable Tab tab) {
@@ -848,13 +856,13 @@ final class BoneControlCenter {
 
     private void present() {
         mDialog.show();
-        mCard.setAlpha(0f);
-        mCard.setTranslationY(dp(44));
-        mCard.post(
+        mSheet.setAlpha(0f);
+        mSheet.setTranslationY(dp(40));
+        mSheet.post(
                 () -> {
                     if (mDismissing) return;
-                    float startY = Math.max(mCard.getHeight(), dp(320));
-                    mCard.setAlpha(1f);
+                    float startY = Math.max(mSheet.getHeight(), dp(300));
+                    mSheet.setAlpha(1f);
                     mSheetY.set(startY);
                     mSheetY.to(0f);
                     applySheetPose();
@@ -873,7 +881,7 @@ final class BoneControlCenter {
         mDismissing = true;
         mDismissPending = true;
         mAfterDismiss = after;
-        float endY = Math.max(mCard.getHeight() + dp(32), dp(340));
+        float endY = Math.max(mSheet.getHeight() + dp(32), dp(320));
         mSheetY.to(endY, Math.max(mSheetY.v, dp(900)));
         scheduleSheetSpring();
     }
@@ -883,7 +891,7 @@ final class BoneControlCenter {
         mDismissing = true;
         mDismissPending = true;
         mAfterDismiss = null;
-        float endY = Math.max(mCard.getHeight() + dp(32), dp(340));
+        float endY = Math.max(mSheet.getHeight() + dp(32), dp(320));
         mSheetY.to(endY, Math.max(vyPx, dp(900)));
         scheduleSheetSpring();
     }
@@ -892,12 +900,12 @@ final class BoneControlCenter {
         if (mSpringQueued) return;
         mSpringQueued = true;
         mLastSpringNs = 0L;
-        mCard.postOnAnimation(mSpringFrame);
+        mSheet.postOnAnimation(mSpringFrame);
     }
 
     private void stopSheetSpring() {
         mSpringQueued = false;
-        mCard.removeCallbacks(mSpringFrame);
+        mSheet.removeCallbacks(mSpringFrame);
     }
 
     private void stepSheetSpring() {
@@ -913,7 +921,7 @@ final class BoneControlCenter {
         }
         applySheetPose();
         if (mDismissPending) {
-            float endY = Math.max(mCard.getHeight() + dp(24), dp(300));
+            float endY = Math.max(mSheet.getHeight() + dp(24), dp(280));
             if (mSheetY.x >= endY * 0.92f || mSheetY.atRest()) {
                 mDismissPending = false;
                 Runnable after = mAfterDismiss;
@@ -928,42 +936,34 @@ final class BoneControlCenter {
         if (!mSheetY.atRest()) {
             mSpringQueued = true;
             mLastSpringNs = now;
-            mCard.postOnAnimation(mSpringFrame);
+            mSheet.postOnAnimation(mSpringFrame);
         }
     }
 
     private void applySheetPose() {
         float y = mSheetY.x;
-        // Gentle elastic overscroll resistance when pulled above resting top.
-        float visualY = y < 0f ? y * 0.18f : y;
-        mCard.setTranslationY(visualY);
-        float h = Math.max(mCard.getHeight(), dp(300));
+        // Subtle elastic rubber-band resistance if pulled up past resting top.
+        float visualY = y < 0f ? y * 0.12f : y;
+        mSheet.setTranslationY(visualY);
+        float h = Math.max(mSheet.getHeight(), dp(280));
         float scrimAlpha = Math.max(0f, Math.min(1f, 1f - Math.max(0f, visualY) / h));
         mScrim.setAlpha(scrimAlpha);
     }
 
-    private static void applyCardSurface(View card, float dp) {
-        float r = 28f * dp;
+    private void applySheetSurface(View sheet) {
+        float r = 28f * mDp;
         float[] topOnly = new float[] {r, r, r, r, 0f, 0f, 0f, 0f};
         GradientDrawable base = new GradientDrawable();
         base.setCornerRadii(topOnly);
-        base.setColor(CARD_BG);
-        base.setStroke(Math.max(1, Math.round(0.85f * dp)), CARD_RIM);
-
-        GradientDrawable sheen =
-                new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[] {CARD_SHEEN_TOP, Color.TRANSPARENT});
-        sheen.setCornerRadii(topOnly);
-
-        card.setBackground(new LayerDrawable(new GradientDrawable[] {base, sheen}));
-        card.setElevation(22f * dp);
-        card.setClipToOutline(true);
-        card.setOutlineProvider(
+        base.setColor(mSheetBg);
+        base.setStroke(Math.max(1, Math.round(0.75f * mDp)), mSheetRim);
+        sheet.setBackground(base);
+        sheet.setElevation(20f * mDp);
+        sheet.setClipToOutline(true);
+        sheet.setOutlineProvider(
                 new ViewOutlineProvider() {
                     @Override
                     public void getOutline(View view, Outline outline) {
-                        // Extend bottom by +r so only top-left & top-right corners round cleanly.
                         outline.setRoundRect(
                                 0, 0, view.getWidth(), view.getHeight() + Math.round(r), r);
                     }
@@ -975,83 +975,90 @@ final class BoneControlCenter {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Toggle tile helper.
+    // Uniform 1x4 quick toggle pill (centered icon + clean label, restrained active state).
 
-    private final class ToggleTile {
+    private final class QuickToggle {
         final LinearLayout root;
-        final TileIcon icon;
-        final TextView title;
-        final TextView sub;
+        final SheetIcon icon;
+        final TextView label;
         final boolean enabled;
+        final boolean emeraldWhenActive;
 
-        ToggleTile(
+        QuickToggle(
                 Context context,
                 int iconType,
-                String label,
+                String text,
                 boolean enabled,
+                boolean emeraldWhenActive,
                 Runnable onTap) {
             this.enabled = enabled;
+            this.emeraldWhenActive = emeraldWhenActive;
+
             root = new LinearLayout(context);
-            root.setOrientation(LinearLayout.HORIZONTAL);
-            root.setGravity(Gravity.CENTER_VERTICAL);
-            root.setPadding(dp(13), dp(10), dp(12), dp(10));
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setGravity(Gravity.CENTER);
+            root.setPadding(dp(6), dp(10), dp(6), dp(10));
             root.setClickable(enabled);
-            root.setAlpha(enabled ? 1f : 0.42f);
+            root.setAlpha(enabled ? 1f : 0.38f);
             if (enabled) root.setOnClickListener(v -> onTap.run());
 
-            icon = new TileIcon(mDp, iconType);
+            icon = new SheetIcon(mDp, iconType);
             ImageView iv = new ImageView(context);
             iv.setImageDrawable(icon);
             LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(22), dp(22));
-            icLp.setMarginEnd(dp(10));
+            icLp.bottomMargin = dp(6);
             root.addView(iv, icLp);
 
-            LinearLayout col = new LinearLayout(context);
-            col.setOrientation(LinearLayout.VERTICAL);
-            title = new TextView(context);
-            title.setText(label);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            title.setSingleLine(true);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            sub = new TextView(context);
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-            sub.setSingleLine(true);
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            col.addView(title);
-            col.addView(sub);
-            root.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+            label = new TextView(context);
+            label.setText(text);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            label.setSingleLine(true);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setGravity(Gravity.CENTER);
+            root.addView(label);
         }
 
         void setLabel(String text) {
-            title.setText(text);
+            label.setText(text);
         }
 
-        void setState(boolean on, String subText) {
-            sub.setText(subText);
+        void setActive(boolean on) {
             boolean active = on && enabled;
-            int activeBg = BoneAccent.armedBubbleFill(root.getContext());
-            int activeInk = BoneAccent.armedBubbleInk(root.getContext());
-            boolean lightActive = activeInk != Color.WHITE;
-            int activeMuted = lightActive ? TILE_ON_MUTED : 0xCCFFFFFF;
-            root.setBackground(
-                    makeRippleRounded(
-                            active ? activeBg : TILE_OFF_BG,
-                            active ? (lightActive ? RIPPLE_LIGHT : RIPPLE_DARK) : RIPPLE_DARK,
-                            dp(18)));
-            int fg = active ? activeInk : INK;
-            int fgMuted = active ? activeMuted : MUTED;
-            title.setTextColor(fg);
-            sub.setTextColor(fgMuted);
+            int fill;
+            int stroke = Color.TRANSPARENT;
+            int fg;
+            if (!active) {
+                fill = mSurface;
+                fg = mMuted;
+            } else if (emeraldWhenActive) {
+                fill = mDark ? 0x2422C55E : 0x1E16A34A;
+                stroke = mDark ? 0x4834D399 : 0x3A16A34A;
+                fg = mDark ? 0xFF4ADE80 : 0xFF15803D;
+            } else {
+                Context ctx = root.getContext();
+                if (!mIncognito && BoneAccent.isGlass(ctx)) {
+                    fill = mDark ? 0x28FFFFFF : 0x1A141418;
+                    stroke = mDark ? 0x3DFFFFFF : 0x28141418;
+                    fg = mInk;
+                } else {
+                    int accent = BoneAccent.highlight(ctx, mDark, mIncognito);
+                    fill = (0x24 << 24) | (accent & 0x00FFFFFF);
+                    stroke = (0x4D << 24) | (accent & 0x00FFFFFF);
+                    fg = accent;
+                }
+            }
+            root.setBackground(makeRippleRoundedBordered(fill, stroke, mRipple, dp(18)));
             icon.setColor(fg);
+            label.setTextColor(active ? fg : mInk);
             root.invalidate();
         }
     }
 
     // ---------------------------------------------------------------------------------------
-    // Edge-to-edge interactive bottom sheet container (1:1 interruptible drag + peek detent).
+    // Single-motion interactive drag-to-dismiss sheet (NO half-way peek detent).
 
-    private final class DragDismissCard extends LinearLayout {
+    private final class DragSheet extends LinearLayout {
         private final float mSlop;
         private boolean mDragging;
         private float mDownX;
@@ -1059,13 +1066,9 @@ final class BoneControlCenter {
         private float mStartSheetY;
         private @Nullable VelocityTracker mVelocity;
 
-        DragDismissCard(Context context) {
+        DragSheet(Context context) {
             super(context);
-            mSlop = ViewConfiguration.get(context).getScaledTouchSlop() * 0.7f;
-        }
-
-        private float peekDetentY() {
-            return Math.max(dp(140), getHeight() * 0.44f);
+            mSlop = ViewConfiguration.get(context).getScaledTouchSlop() * 0.65f;
         }
 
         private void beginDrag(MotionEvent e) {
@@ -1083,7 +1086,6 @@ final class BoneControlCenter {
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
-            // Never interrupt an action-triggered dismiss (Settings, Find in Page, Scan QR).
             if (mDismissPending && mAfterDismiss != null) return true;
             int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
@@ -1096,11 +1098,9 @@ final class BoneControlCenter {
                 float dx = e.getRawX() - mDownX;
                 float dy = e.getRawY() - mDownY;
                 boolean canScrollUp = mBodyScroll != null && mBodyScroll.canScrollVertically(-1);
-                boolean inPeek = mSheetY.x > dp(24);
                 boolean vertical = Math.abs(dy) > mSlop && Math.abs(dy) > Math.abs(dx) * 1.1f;
                 if (vertical
-                        && (inPeek
-                                || (dy > 0 && !canScrollUp)
+                        && ((dy > 0 && !canScrollUp)
                                 || (dy < 0
                                         && !canScrollUp
                                         && mBodyScroll != null
@@ -1150,32 +1150,13 @@ final class BoneControlCenter {
                     mVelocity = null;
                 }
                 mDragging = false;
-                float dy = e.getRawY() - mDownY;
                 float y = mSheetY.x;
-                float h = Math.max(getHeight(), dp(300));
-                float peekY = peekDetentY();
-                // Tapping the grab handle / sheet header while resting at peek detent expands it.
-                if (action == MotionEvent.ACTION_UP
-                        && mStartSheetY > dp(24)
-                        && Math.abs(dy) < mSlop
-                        && Math.abs(vy) < 120f * mDp) {
-                    mSheetY.to(0f);
-                    BoneHaptics.tick(this);
-                    scheduleSheetSpring();
-                    return true;
-                }
+                float h = Math.max(getHeight(), dp(260));
                 float projected = y + vy * 0.14f;
+                // One clean motion: drag past 28% or gentle downward flick dismisses completely.
                 if (action == MotionEvent.ACTION_UP
-                        && (projected > h * 0.62f || vy > 850f * mDp)) {
+                        && (projected > h * 0.28f || vy > 450f * mDp)) {
                     animateDismissWithVelocity(vy);
-                } else if (action == MotionEvent.ACTION_UP
-                        && projected > peekY * 0.55f
-                        && projected <= h * 0.62f
-                        && vy > -450f * mDp) {
-                    // Rest naturally at the half/peek detent so partial drags pause cleanly.
-                    mSheetY.to(peekY, vy);
-                    BoneHaptics.tick(this);
-                    scheduleSheetSpring();
                 } else {
                     mSheetY.to(0f, vy);
                     scheduleSheetSpring();
@@ -1187,33 +1168,36 @@ final class BoneControlCenter {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Crisp uniform 1.85dp rounded-stroke vector icons.
+    // Crisp uniform 1.8dp rounded-stroke vector icons.
 
-    private static final class TileIcon extends Drawable {
+    private static final class SheetIcon extends Drawable {
         static final int SHIELD = 0;
         static final int MOON = 1;
         static final int DESKTOP = 2;
         static final int PIN = 3;
         static final int FIND = 4;
         static final int OPEN_APP = 5;
-        static final int QR = 6;
-        static final int COPY = 7;
-        static final int SHARE = 8;
+        static final int COPY = 6;
+        static final int SHARE = 7;
+        static final int HISTORY = 8;
+        static final int DOWNLOADS = 9;
+        static final int SETTINGS = 10;
+        static final int CHEVRON = 11;
 
         private final float mDp;
         private final int mType;
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path mPath = new Path();
         private final RectF mRect = new RectF();
-        private int mColor = INK;
+        private int mColor = Color.WHITE;
 
-        TileIcon(float dp, int type) {
+        SheetIcon(float dp, int type) {
             mDp = dp;
             mType = type;
             mPaint.setStyle(Paint.Style.STROKE);
             mPaint.setStrokeCap(Paint.Cap.ROUND);
             mPaint.setStrokeJoin(Paint.Join.ROUND);
-            mPaint.setStrokeWidth(1.85f * dp);
+            mPaint.setStrokeWidth(1.8f * dp);
         }
 
         void setColor(int color) {
@@ -1243,95 +1227,112 @@ final class BoneControlCenter {
 
             switch (mType) {
                 case SHIELD:
-                    mPath.moveTo(cx, cy - 8.2f * d);
-                    mPath.lineTo(cx + 6.8f * d, cy - 4.8f * d);
-                    mPath.lineTo(cx + 6.8f * d, cy + 0.5f * d);
-                    mPath.quadTo(cx + 6.5f * d, cy + 6.0f * d, cx, cy + 8.4f * d);
-                    mPath.quadTo(cx - 6.5f * d, cy + 6.0f * d, cx - 6.8f * d, cy + 0.5f * d);
-                    mPath.lineTo(cx - 6.8f * d, cy - 4.8f * d);
+                    mPath.moveTo(cx, cy - 8.0f * d);
+                    mPath.lineTo(cx + 6.6f * d, cy - 4.7f * d);
+                    mPath.lineTo(cx + 6.6f * d, cy + 0.4f * d);
+                    mPath.quadTo(cx + 6.3f * d, cy + 5.8f * d, cx, cy + 8.2f * d);
+                    mPath.quadTo(cx - 6.3f * d, cy + 5.8f * d, cx - 6.6f * d, cy + 0.4f * d);
+                    mPath.lineTo(cx - 6.6f * d, cy - 4.7f * d);
                     mPath.close();
                     c.drawPath(mPath, mPaint);
                     mPath.rewind();
-                    mPath.moveTo(cx - 2.8f * d, cy + 0.2f * d);
-                    mPath.lineTo(cx - 0.6f * d, cy + 2.4f * d);
-                    mPath.lineTo(cx + 3.4f * d, cy - 2.0f * d);
+                    mPath.moveTo(cx - 2.6f * d, cy + 0.2f * d);
+                    mPath.lineTo(cx - 0.5f * d, cy + 2.3f * d);
+                    mPath.lineTo(cx + 3.2f * d, cy - 1.9f * d);
                     c.drawPath(mPath, mPaint);
                     break;
                 case MOON:
-                    mRect.set(cx - 7f * d, cy - 7f * d, cx + 7f * d, cy + 7f * d);
+                    mRect.set(cx - 6.8f * d, cy - 6.8f * d, cx + 6.8f * d, cy + 6.8f * d);
                     c.drawArc(mRect, 45f, 225f, false, mPaint);
-                    mPath.moveTo(cx - 0.2f * d, cy - 7f * d);
-                    mPath.quadTo(cx - 1.5f * d, cy + 1.5f * d, cx + 5.0f * d, cy + 5.0f * d);
+                    mPath.moveTo(cx - 0.2f * d, cy - 6.8f * d);
+                    mPath.quadTo(cx - 1.5f * d, cy + 1.5f * d, cx + 4.8f * d, cy + 4.8f * d);
                     c.drawPath(mPath, mPaint);
                     break;
                 case DESKTOP:
-                    mRect.set(cx - 8f * d, cy - 6.5f * d, cx + 8f * d, cy + 3.5f * d);
+                    mRect.set(cx - 7.8f * d, cy - 6.2f * d, cx + 7.8f * d, cy + 3.4f * d);
                     c.drawRoundRect(mRect, 2.2f * d, 2.2f * d, mPaint);
-                    c.drawLine(cx, cy + 3.5f * d, cx, cy + 7.2f * d, mPaint);
-                    c.drawLine(cx - 3.6f * d, cy + 7.2f * d, cx + 3.6f * d, cy + 7.2f * d, mPaint);
+                    c.drawLine(cx, cy + 3.4f * d, cx, cy + 7.0f * d, mPaint);
+                    c.drawLine(cx - 3.5f * d, cy + 7.0f * d, cx + 3.5f * d, cy + 7.0f * d, mPaint);
                     break;
                 case PIN:
-                    c.drawLine(cx, cy + 2.5f * d, cx, cy + 8.2f * d, mPaint);
-                    mPath.moveTo(cx - 4.2f * d, cy - 7.5f * d);
-                    mPath.lineTo(cx + 4.2f * d, cy - 7.5f * d);
-                    mPath.lineTo(cx + 3.0f * d, cy - 1.5f * d);
-                    mPath.lineTo(cx + 5.8f * d, cy + 2.5f * d);
-                    mPath.lineTo(cx - 5.8f * d, cy + 2.5f * d);
-                    mPath.lineTo(cx - 3.0f * d, cy - 1.5f * d);
+                    c.drawLine(cx, cy + 2.4f * d, cx, cy + 8.0f * d, mPaint);
+                    mPath.moveTo(cx - 4.0f * d, cy - 7.2f * d);
+                    mPath.lineTo(cx + 4.0f * d, cy - 7.2f * d);
+                    mPath.lineTo(cx + 2.9f * d, cy - 1.4f * d);
+                    mPath.lineTo(cx + 5.5f * d, cy + 2.4f * d);
+                    mPath.lineTo(cx - 5.5f * d, cy + 2.4f * d);
+                    mPath.lineTo(cx - 2.9f * d, cy - 1.4f * d);
                     mPath.close();
                     c.drawPath(mPath, mPaint);
                     break;
                 case FIND:
-                    c.drawCircle(cx - 1.4f * d, cy - 1.4f * d, 5.8f * d, mPaint);
-                    c.drawLine(cx + 2.8f * d, cy + 2.8f * d, cx + 7.4f * d, cy + 7.4f * d, mPaint);
+                    c.drawCircle(cx - 1.4f * d, cy - 1.4f * d, 5.5f * d, mPaint);
+                    c.drawLine(cx + 2.6f * d, cy + 2.6f * d, cx + 7.0f * d, cy + 7.0f * d, mPaint);
                     break;
                 case OPEN_APP:
-                    mPath.moveTo(cx + 2.5f * d, cy - 6.8f * d);
-                    mPath.lineTo(cx + 6.8f * d, cy - 6.8f * d);
-                    mPath.lineTo(cx + 6.8f * d, cy - 2.5f * d);
+                    mPath.moveTo(cx + 2.4f * d, cy - 6.6f * d);
+                    mPath.lineTo(cx + 6.6f * d, cy - 6.6f * d);
+                    mPath.lineTo(cx + 6.6f * d, cy - 2.4f * d);
                     c.drawPath(mPath, mPaint);
-                    c.drawLine(cx - 1.0f * d, cy + 1.0f * d, cx + 6.5f * d, cy - 6.5f * d, mPaint);
+                    c.drawLine(cx - 1.0f * d, cy + 1.0f * d, cx + 6.3f * d, cy - 6.3f * d, mPaint);
                     mPath.rewind();
-                    mPath.moveTo(cx - 1.5f * d, cy - 6.2f * d);
-                    mPath.lineTo(cx - 6.4f * d, cy - 6.2f * d);
-                    mPath.lineTo(cx - 6.4f * d, cy + 6.4f * d);
-                    mPath.lineTo(cx + 6.2f * d, cy + 6.4f * d);
-                    mPath.lineTo(cx + 6.2f * d, cy + 1.5f * d);
+                    mPath.moveTo(cx - 1.5f * d, cy - 6.0f * d);
+                    mPath.lineTo(cx - 6.2f * d, cy - 6.0f * d);
+                    mPath.lineTo(cx - 6.2f * d, cy + 6.2f * d);
+                    mPath.lineTo(cx + 6.0f * d, cy + 6.2f * d);
+                    mPath.lineTo(cx + 6.0f * d, cy + 1.5f * d);
                     c.drawPath(mPath, mPaint);
-                    break;
-                case QR:
-                    float s = 5.4f * d;
-                    mRect.set(cx - 7.4f * d, cy - 7.4f * d, cx - 7.4f * d + s, cy - 7.4f * d + s);
-                    c.drawRoundRect(mRect, 1.2f * d, 1.2f * d, mPaint);
-                    mRect.set(cx + 7.4f * d - s, cy - 7.4f * d, cx + 7.4f * d, cy - 7.4f * d + s);
-                    c.drawRoundRect(mRect, 1.2f * d, 1.2f * d, mPaint);
-                    mRect.set(cx - 7.4f * d, cy + 7.4f * d - s, cx - 7.4f * d + s, cy + 7.4f * d);
-                    c.drawRoundRect(mRect, 1.2f * d, 1.2f * d, mPaint);
-                    c.drawLine(cx + 2.2f * d, cy + 2.2f * d, cx + 6.8f * d, cy + 2.2f * d, mPaint);
-                    c.drawLine(cx + 2.2f * d, cy + 2.2f * d, cx + 2.2f * d, cy + 6.8f * d, mPaint);
-                    c.drawLine(cx + 6.8f * d, cy + 5.2f * d, cx + 6.8f * d, cy + 6.8f * d, mPaint);
                     break;
                 case COPY:
-                    mRect.set(cx - 2.2f * d, cy - 2.2f * d, cx + 6.8f * d, cy + 6.8f * d);
+                    mRect.set(cx - 2.0f * d, cy - 2.0f * d, cx + 6.4f * d, cy + 6.4f * d);
                     c.drawRoundRect(mRect, 1.8f * d, 1.8f * d, mPaint);
-                    mPath.moveTo(cx - 4.6f * d, cy + 2.4f * d);
-                    mPath.lineTo(cx - 6.4f * d, cy + 2.4f * d);
-                    mPath.lineTo(cx - 6.4f * d, cy - 6.4f * d);
-                    mPath.lineTo(cx + 2.4f * d, cy - 6.4f * d);
-                    mPath.lineTo(cx + 2.4f * d, cy - 4.6f * d);
+                    mPath.moveTo(cx - 4.4f * d, cy + 2.2f * d);
+                    mPath.lineTo(cx - 6.2f * d, cy + 2.2f * d);
+                    mPath.lineTo(cx - 6.2f * d, cy - 6.2f * d);
+                    mPath.lineTo(cx + 2.2f * d, cy - 6.2f * d);
+                    mPath.lineTo(cx + 2.2f * d, cy - 4.4f * d);
                     c.drawPath(mPath, mPaint);
                     break;
                 case SHARE:
-                    c.drawLine(cx, cy - 7.2f * d, cx, cy + 2.2f * d, mPaint);
-                    mPath.moveTo(cx - 3.6f * d, cy - 3.8f * d);
-                    mPath.lineTo(cx, cy - 7.4f * d);
-                    mPath.lineTo(cx + 3.6f * d, cy - 3.8f * d);
+                    c.drawLine(cx, cy - 7.0f * d, cx, cy + 2.0f * d, mPaint);
+                    mPath.moveTo(cx - 3.4f * d, cy - 3.6f * d);
+                    mPath.lineTo(cx, cy - 7.2f * d);
+                    mPath.lineTo(cx + 3.4f * d, cy - 3.6f * d);
                     c.drawPath(mPath, mPaint);
                     mPath.rewind();
-                    mPath.moveTo(cx - 6.4f * d, cy + 1.0f * d);
-                    mPath.lineTo(cx - 6.4f * d, cy + 6.8f * d);
-                    mPath.lineTo(cx + 6.4f * d, cy + 6.8f * d);
-                    mPath.lineTo(cx + 6.4f * d, cy + 1.0f * d);
+                    mPath.moveTo(cx - 6.2f * d, cy + 1.0f * d);
+                    mPath.lineTo(cx - 6.2f * d, cy + 6.6f * d);
+                    mPath.lineTo(cx + 6.2f * d, cy + 6.6f * d);
+                    mPath.lineTo(cx + 6.2f * d, cy + 1.0f * d);
+                    c.drawPath(mPath, mPaint);
+                    break;
+                case HISTORY:
+                    c.drawCircle(cx, cy, 6.6f * d, mPaint);
+                    c.drawLine(cx, cy - 3.6f * d, cx, cy + 0.2f * d, mPaint);
+                    c.drawLine(cx, cy + 0.2f * d, cx + 2.8f * d, cy + 2.0f * d, mPaint);
+                    break;
+                case DOWNLOADS:
+                    c.drawLine(cx, cy - 6.6f * d, cx, cy + 2.4f * d, mPaint);
+                    mPath.moveTo(cx - 3.6f * d, cy - 1.0f * d);
+                    mPath.lineTo(cx, cy + 2.8f * d);
+                    mPath.lineTo(cx + 3.6f * d, cy - 1.0f * d);
+                    c.drawPath(mPath, mPaint);
+                    c.drawLine(cx - 5.8f * d, cy + 6.4f * d, cx + 5.8f * d, cy + 6.4f * d, mPaint);
+                    break;
+                case SETTINGS:
+                    // Crisp horizontal settings sliders icon (unmistakable & modern).
+                    c.drawLine(cx - 7.0f * d, cy - 3.6f * d, cx - 3.8f * d, cy - 3.6f * d, mPaint);
+                    c.drawCircle(cx - 1.4f * d, cy - 3.6f * d, 2.3f * d, mPaint);
+                    c.drawLine(cx + 1.0f * d, cy - 3.6f * d, cx + 7.0f * d, cy - 3.6f * d, mPaint);
+                    c.drawLine(cx - 7.0f * d, cy + 3.6f * d, cx + 0.6f * d, cy + 3.6f * d, mPaint);
+                    c.drawCircle(cx + 3.0f * d, cy + 3.6f * d, 2.3f * d, mPaint);
+                    c.drawLine(cx + 5.4f * d, cy + 3.6f * d, cx + 7.0f * d, cy + 3.6f * d, mPaint);
+                    break;
+                case CHEVRON:
+                    mPaint.setStrokeWidth(1.6f * d);
+                    mPath.moveTo(cx - 2.2f * d, cy - 4.4f * d);
+                    mPath.lineTo(cx + 2.4f * d, cy);
+                    mPath.lineTo(cx - 2.2f * d, cy + 4.4f * d);
                     c.drawPath(mPath, mPaint);
                     break;
             }

@@ -9,7 +9,6 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -25,6 +24,7 @@ import android.widget.TextView;
 import org.chromium.build.annotations.NullMarked;
 
 import java.util.WeakHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Bone's custom floating liquid-glass toast/snackbar treatment, hooked cleanly into Chromium's
@@ -36,17 +36,40 @@ import java.util.WeakHashMap;
  */
 @NullMarked
 public final class BoneToast {
-    private static final int GLASS_BG = 0xE616161B;
-    private static final int GLASS_RIM = 0x2EFFFFFF;
-    private static final int GLASS_SHEEN_TOP = 0x1AFFFFFF;
+    private static final int GLASS_BG = 0xF218181F;
+    private static final int GLASS_RIM = 0x22FFFFFF;
     private static final int ACTION_FILL = 0x1FFFFFFF;
     private static final int TEXT_COLOR = 0xFFF4F4F6;
     private static final int ACTION_TEXT_COLOR = 0xFFFFFFFF;
     private static final WeakHashMap<ViewGroup, Boolean> sWired = new WeakHashMap<>();
+    private static final WeakHashMap<ViewGroup, Boolean> sAttached = new WeakHashMap<>();
+    private static final CopyOnWriteArrayList<Runnable> sVisibilityListeners =
+            new CopyOnWriteArrayList<>();
 
     private BoneToast() {}
 
-    /** Applies Bone's monochrome frosted-glass capsule styling to a Chromium SnackbarView. */
+    public static boolean isAnyShowing() {
+        for (ViewGroup v : sAttached.keySet()) {
+            if (v != null && v.isAttachedToWindow() && v.getVisibility() == View.VISIBLE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void addVisibilityListener(Runnable listener) {
+        sVisibilityListeners.addIfAbsent(listener);
+    }
+
+    public static void removeVisibilityListener(Runnable listener) {
+        sVisibilityListeners.remove(listener);
+    }
+
+    private static void notifyVisibilityChanged() {
+        for (Runnable listener : sVisibilityListeners) listener.run();
+    }
+
+    /** Applies Bone's clean dark capsule styling to a Chromium SnackbarView. */
     public static void style(
             ViewGroup container, ViewGroup card, TextView message, TextView action) {
         Context context = container.getContext();
@@ -58,17 +81,9 @@ public final class BoneToast {
         base.setShape(GradientDrawable.RECTANGLE);
         base.setCornerRadius(22f * dp);
         base.setColor(GLASS_BG);
-        base.setStroke(Math.max(1, Math.round(1f * dp)), GLASS_RIM);
+        base.setStroke(Math.max(1, Math.round(0.75f * dp)), GLASS_RIM);
 
-        GradientDrawable sheen =
-                new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[] {GLASS_SHEEN_TOP, Color.TRANSPARENT});
-        sheen.setShape(GradientDrawable.RECTANGLE);
-        sheen.setCornerRadius(22f * dp);
-
-        LayerDrawable bg = new LayerDrawable(new GradientDrawable[] {base, sheen});
-        card.setBackground(bg);
+        card.setBackground(base);
         card.setMinimumHeight(Math.round(44f * dp));
         card.setElevation(12f * dp);
         card.setTranslationZ(0f);
@@ -161,17 +176,23 @@ public final class BoneToast {
                 new View.OnAttachStateChangeListener() {
                     @Override
                     public void onViewAttachedToWindow(View v) {
+                        sAttached.put(container, Boolean.TRUE);
                         BoneBar.addToastClearanceListener(reposition);
+                        notifyVisibilityChanged();
                         v.post(reposition);
                     }
 
                     @Override
                     public void onViewDetachedFromWindow(View v) {
+                        sAttached.remove(container);
                         BoneBar.removeToastClearanceListener(reposition);
+                        notifyVisibilityChanged();
                     }
                 });
         if (container.isAttachedToWindow()) {
+            sAttached.put(container, Boolean.TRUE);
             BoneBar.addToastClearanceListener(reposition);
+            notifyVisibilityChanged();
         }
         container.setOnApplyWindowInsetsListener(
                 (v, insets) -> {

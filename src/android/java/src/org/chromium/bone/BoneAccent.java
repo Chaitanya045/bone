@@ -92,7 +92,7 @@ public final class BoneAccent {
             return p.isGlass ? PRIVATE_GLASS_FILL : PRIVATE_TINT;
         }
         if (p.isGlass) {
-            return darkSurface ? 0xD81B1B22 : 0xDCF7F7FC;
+            return darkSurface ? 0xEE1A1A20 : 0xF5F6F6FA;
         }
         return p.color;
     }
@@ -101,21 +101,12 @@ public final class BoneAccent {
     public static int buttonStroke(Context context, boolean darkSurface, boolean incognito) {
         Preset p = current(context);
         if (incognito) {
-            return p.isGlass ? 0x55A78BFA : 0x38FFFFFF;
+            return p.isGlass ? 0x44A78BFA : 0x28FFFFFF;
         }
         if (p.isGlass) {
-            return darkSurface ? 0x2EFFFFFF : 0x26000000;
+            return darkSurface ? 0x22FFFFFF : 0x1A000000;
         }
-        return 0x33FFFFFF;
-    }
-
-    /** Top specular sheen tint for the "+" circle. */
-    public static int buttonSheenTop(Context context, boolean darkSurface, boolean incognito) {
-        Preset p = current(context);
-        if (p.isGlass) {
-            return (darkSurface || incognito) ? 0x26FFFFFF : 0x58FFFFFF;
-        }
-        return 0x28FFFFFF;
+        return 0x26FFFFFF;
     }
 
     /** Foreground glyph color inside the detached "+" circle. */

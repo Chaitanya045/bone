@@ -9,7 +9,6 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -336,6 +335,7 @@ final class BoneSearchController {
             if (bg.getColor() != Color.TRANSPARENT) {
                 bg.setColor(Color.TRANSPARENT);
             }
+            enforceSearchPillInsets();
         }
         return true;
     }
@@ -815,18 +815,23 @@ final class BoneSearchController {
         }
     }
 
-    /** Subtle translucent frosted scrim so the live webpage remains visible behind search. */
+    /** Calm translucent dimmed scrim so the live webpage remains softly visible behind search. */
     private int searchBackdropColor() {
         boolean incognito =
                 mActivity.areTabModelsInitialized()
                         && mActivity.getTabModelSelector().isIncognitoSelected();
-        return incognito ? 0x94140D22 : 0x7E0A0A0F;
+        boolean nightMode =
+                (mActivity.getResources().getConfiguration().uiMode
+                                & Configuration.UI_MODE_NIGHT_MASK)
+                        == Configuration.UI_MODE_NIGHT_YES;
+        if (incognito) return 0x99120C1F;
+        return nightMode ? 0x8A08080C : 0x6E0A0A0F;
     }
 
     /**
-     * Styles the focused search bar to match Bone's floating frosted-glass dock pill (same 12dp
-     * margins, capsule corners, glass tint, top sheen, and hairline stroke) rather than Chromium's
-     * stock boxy full-width Material toolbar.
+     * Styles the focused search bar as a clean, plain translucent pill (zero top-to-bottom white
+     * gloss gradient, zero inner Chromium rectangle, and proper horizontal insets so the leading
+     * icon and trailing mic/clear button sit comfortably inside the capsule).
      */
     private void styleSearchPill() {
         float dp = mActivity.getResources().getDisplayMetrics().density;
@@ -840,10 +845,8 @@ final class BoneSearchController {
         boolean darkPill = incognito || nightMode;
         int fill =
                 incognito
-                        ? BoneDockView.PRIVATE_GLASS
-                        : (darkPill ? BoneDockView.DARK_GLASS : BoneDockView.LIGHT_GLASS);
-        int rim = incognito ? 0x48A78BFA : (darkPill ? 0x2AFFFFFF : 0x1E000000);
-        int sheenTop = darkPill ? 0x22FFFFFF : 0x52FFFFFF;
+                        ? 0xF0221933
+                        : (darkPill ? 0xEE1B1B22 : 0xF5F5F5F8);
 
         mControls.setBackgroundColor(Color.TRANSPARENT);
         View toolbarContainer = mControls.findViewById(R.id.toolbar_container);
@@ -855,26 +858,13 @@ final class BoneSearchController {
         }
 
         int side = Math.round(12f * dp);
-        int vert = Math.round(3f * dp);
+        int vert = Math.round(4f * dp);
         GradientDrawable base = new GradientDrawable();
         base.setCornerRadius(100f * dp);
         base.setColor(fill);
         mToolbar.setBackground(new InsetDrawable(base, side, vert, side, vert));
-
-        // Draw top specular sheen + crisp glass hairline as foreground so it wraps cleanly over
-        // ToolbarPhone's inner LocationBarBackgroundDrawable inside the clipped pill outline.
-        GradientDrawable sheen =
-                new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[] {sheenTop, Color.TRANSPARENT});
-        sheen.setCornerRadius(100f * dp);
-        GradientDrawable rimStroke = new GradientDrawable();
-        rimStroke.setCornerRadius(100f * dp);
-        rimStroke.setColor(Color.TRANSPARENT);
-        rimStroke.setStroke(Math.max(1, Math.round(0.9f * dp)), rim);
-        LayerDrawable glassTop = new LayerDrawable(new GradientDrawable[] {sheen, rimStroke});
-        mToolbar.setForeground(new InsetDrawable(glassTop, side, vert, side, vert));
-        mToolbar.setElevation(10f * dp);
+        mToolbar.setForeground(null);
+        mToolbar.setElevation(8f * dp);
 
         if (!mToolbarOutlineInstalled) {
             mToolbarOutlineInstalled = true;
@@ -893,13 +883,35 @@ final class BoneSearchController {
         }
 
         View locBg = mToolbar.findViewById(R.id.location_bar_background_view);
-        if (locBg != null) locBg.setAlpha(0f);
+        if (locBg != null) {
+            locBg.setAlpha(0f);
+            locBg.setVisibility(View.GONE);
+        }
         View locBar = mToolbar.findViewById(R.id.location_bar);
-        if (locBar != null) locBar.setBackgroundColor(Color.TRANSPARENT);
+        if (locBar != null) {
+            locBar.setBackgroundColor(Color.TRANSPARENT);
+        }
+        enforceSearchPillInsets();
 
         View suggestions = suggestionsView();
         if (suggestions != null) {
             clearSuggestionsBackground(suggestions);
+        }
+    }
+
+    /**
+     * Keeps location_bar's start & end padding strictly inside the 12dp-inset search capsule so the
+     * microphone and clear buttons never touch or overflow the rounded pill boundary.
+     */
+    private void enforceSearchPillInsets() {
+        View locBar = mToolbar.findViewById(R.id.location_bar);
+        if (locBar == null) return;
+        float dp = mActivity.getResources().getDisplayMetrics().density;
+        int wantStart = Math.round(18f * dp);
+        int wantEnd = Math.round(20f * dp);
+        if (locBar.getPaddingStart() != wantStart || locBar.getPaddingEnd() != wantEnd) {
+            locBar.setPaddingRelative(
+                    wantStart, locBar.getPaddingTop(), wantEnd, locBar.getPaddingBottom());
         }
     }
 

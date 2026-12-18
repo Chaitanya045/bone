@@ -19,7 +19,6 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -46,10 +45,10 @@ import org.chromium.build.annotations.Nullable;
  */
 @NullMarked
 final class BoneDockView extends LinearLayout {
-    static final int GLASS_ALPHA = 0xD8;
-    static final int LIGHT_GLASS = (GLASS_ALPHA << 24) | 0x00F8F8FC;
-    static final int DARK_GLASS = (GLASS_ALPHA << 24) | 0x0018181E;
-    static final int PRIVATE_GLASS = (0xE0 << 24) | 0x001E162C;
+    static final int GLASS_ALPHA = 0xF0;
+    static final int LIGHT_GLASS = (0xF4 << 24) | 0x00F6F6FA;
+    static final int DARK_GLASS = (0xEE << 24) | 0x0018181E;
+    static final int PRIVATE_GLASS = (0xF0 << 24) | 0x001E162C;
 
     static final int ACCENT_BONE = 0xFFE8612D;
     static final int ACCENT_PRIVATE = 0xFF8B5CF6;
@@ -110,15 +109,7 @@ final class BoneDockView extends LinearLayout {
     private final float mDp;
     private final GlassPillLayout mGlassPill;
     private final GradientDrawable mPillBase = new GradientDrawable();
-    private final GradientDrawable mPillSheen =
-            new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] {0x40FFFFFF, Color.TRANSPARENT});
     private final GradientDrawable mPlusBg = new GradientDrawable();
-    private final GradientDrawable mPlusSheen =
-            new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] {0x28FFFFFF, Color.TRANSPARENT});
 
     private final ImageButton mTabsButton;
     private final FrameLayout mDomainSlot;
@@ -176,9 +167,8 @@ final class BoneDockView extends LinearLayout {
         mGlassPill.setPadding(Math.round(4 * mDp), 0, Math.round(4 * mDp), 0);
 
         mPillBase.setCornerRadius(100 * mDp);
-        mPillSheen.setCornerRadius(100 * mDp);
-        mGlassPill.setBackground(new LayerDrawable(new GradientDrawable[] {mPillBase, mPillSheen}));
-        mGlassPill.setElevation(10f * mDp);
+        mGlassPill.setBackground(mPillBase);
+        mGlassPill.setElevation(8f * mDp);
         mGlassPill.setOutlineProvider(
                 new ViewOutlineProvider() {
                     @Override
@@ -260,14 +250,12 @@ final class BoneDockView extends LinearLayout {
         mPlusButton.setTooltipText("New tab · Swipe up to scan QR");
         mPlusButton.setPadding(0, 0, 0, 0);
         mPlusBg.setShape(GradientDrawable.OVAL);
-        mPlusSheen.setShape(GradientDrawable.OVAL);
-        LayerDrawable plusLayers = new LayerDrawable(new GradientDrawable[] {mPlusBg, mPlusSheen});
         GradientDrawable mask = new GradientDrawable();
         mask.setShape(GradientDrawable.OVAL);
         mask.setColor(Color.WHITE);
-        mPlusRipple = new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), plusLayers, mask);
+        mPlusRipple = new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), mPlusBg, mask);
         mPlusButton.setBackground(mPlusRipple);
-        mPlusButton.setElevation(10f * mDp);
+        mPlusButton.setElevation(8f * mDp);
         mPlusButton.setOutlineProvider(
                 new ViewOutlineProvider() {
                     @Override
@@ -461,18 +449,14 @@ final class BoneDockView extends LinearLayout {
 
         mPillBase.setColor(pill);
         mPillBase.setStroke(
-                Math.max(1, Math.round(0.85f * mDp)),
-                mIncognito ? 0x48A78BFA : (darkPill ? 0x24FFFFFF : 0x28000000));
-        mPillSheen.setColors(
-                new int[] {darkPill ? 0x20FFFFFF : 0x52FFFFFF, Color.TRANSPARENT});
+                Math.max(1, Math.round(0.75f * mDp)),
+                mIncognito ? 0x3CA78BFA : (darkPill ? 0x1EFFFFFF : 0x18000000));
 
         int plusFill = BoneAccent.buttonFill(context, darkPill, mIncognito);
         int plusStroke = BoneAccent.buttonStroke(context, darkPill, mIncognito);
-        int plusSheenTop = BoneAccent.buttonSheenTop(context, darkPill, mIncognito);
         int plusInk = BoneAccent.iconOnButton(context, darkPill, mIncognito);
         mPlusBg.setColor(plusFill);
-        mPlusBg.setStroke(Math.max(1, Math.round(0.85f * mDp)), plusStroke);
-        mPlusSheen.setColors(new int[] {plusSheenTop, Color.TRANSPARENT});
+        mPlusBg.setStroke(Math.max(1, Math.round(0.75f * mDp)), plusStroke);
         mPlusIcon.setColor(plusInk);
         boolean lightGlassPlus = !darkPill && !mIncognito && BoneAccent.isGlass(context);
         mPlusRipple.setColor(ColorStateList.valueOf(lightGlassPlus ? 0x22000000 : 0x33FFFFFF));

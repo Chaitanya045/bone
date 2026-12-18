@@ -104,6 +104,7 @@ final class BoneChromeView extends FrameLayout {
     private final int[] mLoc = new int[2];
 
     private boolean mSearchActive;
+    private boolean mControlCenterOpen;
     private float mSwitcherProgress;
     private float mScrollCollapse;
     private boolean mManuallyHidden;
@@ -561,6 +562,13 @@ final class BoneChromeView extends FrameLayout {
         update();
     }
 
+    void setControlCenterOpen(boolean open) {
+        if (mControlCenterOpen == open) return;
+        mControlCenterOpen = open;
+        if (open) cancelTracking();
+        applyDockState();
+    }
+
     void setSearchActive(boolean active) {
         if (mSearchActive == active) return;
         mSearchActive = active;
@@ -695,6 +703,7 @@ final class BoneChromeView extends FrameLayout {
     }
 
     private boolean shouldShowDock() {
+        if (mControlCenterOpen) return false;
         if (mBrowserControls.getControlsPosition() != ControlsPosition.BOTTOM) return false;
         if (mFullscreen.getPersistentFullscreenMode()) return false;
         if (isWebKeyboardOpen()) return false;

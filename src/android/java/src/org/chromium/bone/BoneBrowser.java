@@ -37,14 +37,11 @@ import org.chromium.chrome.browser.tabmodel.TabModelObserver;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.chrome.browser.tabmodel.TabModelUtils;
 import org.chromium.chrome.browser.toolbar.ControlContainer;
-import org.chromium.chrome.browser.toolbar.MenuBuilderHelper;
 import org.chromium.chrome.browser.ui.RootUiCoordinator;
 import org.chromium.chrome.browser.ui.messages.snackbar.Snackbar;
 import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager.SnackbarController;
 import org.chromium.chrome.browser.ui.system.StatusBarColorController;
 import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
-import org.chromium.components.browser_ui.widget.BrowserUiListMenuUtils;
-import org.chromium.components.browser_ui.widget.ListItemBuilder;
 import org.chromium.components.browser_ui.widget.gesture.SwipeGestureListener.SwipeHandler;
 import org.chromium.components.browser_ui.widget.scrim.ScrimManager;
 import org.chromium.components.content_settings.ContentSetting;
@@ -61,14 +58,6 @@ import org.chromium.content_public.browser.NavigationHandle;
 import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.base.Clipboard;
 import org.chromium.ui.base.PageTransition;
-import org.chromium.ui.listmenu.BasicListMenu;
-import org.chromium.ui.listmenu.ListMenu;
-import org.chromium.ui.listmenu.ListMenuDelegate;
-import org.chromium.ui.listmenu.ListMenuHost;
-import org.chromium.ui.listmenu.ListMenuItemProperties;
-import org.chromium.ui.modelutil.MVCListAdapter.ModelList;
-import org.chromium.ui.modelutil.PropertyModel;
-import org.chromium.ui.widget.RectProvider;
 import org.chromium.url.GURL;
 
 import java.util.ArrayList;
@@ -101,9 +90,7 @@ public final class BoneBrowser {
     private @Nullable BoneSearchController mSearch;
     private @Nullable BoneQrSheet mQrSheet;
     private @Nullable BoneControlCenter mControlCenter;
-    private @Nullable ListMenuHost mPillMenu;
-    private @Nullable ListMenuHost mTabsMenu;
-    private @Nullable ListMenuHost mActionMenu;
+    private @Nullable BoneMenu mActiveMenu;
     private @Nullable GestureListenerManager mScrollManager;
     private boolean mSwitcherStatusDark;
     private final Runnable mPinsListener = this::onPinsChanged;
@@ -227,9 +214,7 @@ public final class BoneBrowser {
                                 }
                                 BonePinStore.removeListener(mPinsListener);
                                 BoneAccent.removeListener(mAccentListener);
-                                if (mPillMenu != null) mPillMenu.dismiss();
-                                if (mTabsMenu != null) mTabsMenu.dismiss();
-                                if (mActionMenu != null) mActionMenu.dismiss();
+                                dismissActiveMenu();
                                 BoneBar.setColorListener(mToolbar, null);
                                 BoneBar.unregisterToolbar(mToolbar);
                                 BoneSwitcherLayout.setProgressListener(mLayouts, null);
@@ -240,9 +225,20 @@ public final class BoneBrowser {
                             }
                         });
 
-        // Hide upstream's toolbar hairline permanently on Bone phones.
+        // Hide upstream's toolbar hairline and stock progress bar permanently on Bone phones
+        // (BoneDockView renders its own integrated loading line inside the floating pill).
         View hairline = controls.findViewById(R.id.toolbar_hairline);
         if (hairline != null) hairline.setVisibility(View.GONE);
+        View stockProgress = mActivity.findViewById(R.id.toolbar_progress_bar);
+        if (stockProgress != null) {
+            stockProgress.setAlpha(0f);
+            stockProgress.setScaleY(0f);
+            stockProgress.setVisibility(View.GONE);
+            if (stockProgress.getParent() instanceof View progressParent) {
+                progressParent.setAlpha(0f);
+                progressParent.setScaleY(0f);
+            }
+        }
 
         TextView urlText = urlBar instanceof TextView tv ? tv : null;
         mChromeView =
@@ -830,27 +826,32 @@ public final class BoneBrowser {
                 BoneBrowser.this::openScanned);
     }
 
+    private void dismissActiveMenu() {
+        if (mActiveMenu != null) {
+            mActiveMenu.dismiss();
+            mActiveMenu = null;
+        }
+    }
+
     private void dismissControlCenter() {
         if (mControlCenter != null) {
             BoneControlCenter cc = mControlCenter;
             mControlCenter = null;
             cc.dismiss();
         }
+        if (mChromeView != null) mChromeView.setControlCenterOpen(false);
     }
 
     private void openControlCenter() {
         if (mActivity.isActivityFinishingOrDestroyed()) return;
+        dismissActiveMenu();
         dismissControlCenter();
+        if (mChromeView != null) mChromeView.setControlCenterOpen(true);
         mControlCenter =
                 BoneControlCenter.show(
                         mActivity,
                         currentTab(),
                         new BoneControlCenter.Host() {
-                            @Override
-                            public void onScanQr() {
-                                openQrScanner();
-                            }
-
                             @Override
                             public void onPinsChanged() {
                                 updateChrome();
@@ -860,8 +861,12 @@ public final class BoneBrowser {
                             @Override
                             public void onDismissed() {
                                 mControlCenter = null;
+                                if (mChromeView != null) mChromeView.setControlCenterOpen(false);
                             }
                         });
+        if (mControlCenter == null && mChromeView != null) {
+            mChromeView.setControlCenterOpen(false);
+        }
     }
 
     private void openSearch(boolean newTab, @Nullable String text) {
@@ -1159,80 +1164,66 @@ public final class BoneBrowser {
             return;
         }
         GURL url = tab.getUrl();
-        ModelList items = new ModelList();
-        items.add(
-                new ListItemBuilder()
-                        .withTitle(url.getSpec())
-                        .withIsTextEllipsizedAtEnd(true)
-                        .withClickListener(
-                                v -> {
-                                    if (mPillMenu != null) mPillMenu.dismiss();
-                                    mToolbar.post(() -> openSearch(/* newTab= */ false, null));
-                                })
-                        .build());
-        items.add(
-                new ListItemBuilder()
-                        .withTitleRes(R.string.copy_link)
-                        .withStartIconRes(R.drawable.ic_content_copy)
-                        .withClickListener(v -> Clipboard.getInstance().copyUrlToClipboard(url))
-                        .build());
-        items.add(
-                new ListItemBuilder()
-                        .withTitleRes(R.string.share)
-                        .withStartIconRes(R.drawable.ic_share_white_24dp)
-                        .withClickListener(
-                                v -> {
-                                    ShareDelegate share = mActivity.getShareDelegateSupplier().get();
-                                    Tab current = currentTab();
-                                    if (share != null && current != null && !current.isDestroyed()) {
-                                        share.share(
-                                                current,
-                                                /* shareDirectly= */ false,
-                                                ShareDelegate.ShareOrigin.TOP_TOOLBAR);
-                                    }
-                                })
-                        .build());
+        BoneMenu.Builder menu =
+                new BoneMenu.Builder(mActivity)
+                        .forceDark(tab.isIncognitoBranded())
+                        .header(
+                                displayHost(url),
+                                () -> mToolbar.post(() -> openSearch(/* newTab= */ false, null)));
+        menu.add(
+                "Copy Link",
+                BoneMenu.ICON_COPY,
+                () -> {
+                    Clipboard.getInstance().copyUrlToClipboard(url);
+                    showSnackbarFrom(
+                            mActivity.getTabModelSelector(), "Link copied", null, null);
+                });
+        menu.add(
+                "Share",
+                BoneMenu.ICON_SHARE,
+                () -> {
+                    ShareDelegate share = mActivity.getShareDelegateSupplier().get();
+                    Tab current = currentTab();
+                    if (share != null && current != null && !current.isDestroyed()) {
+                        share.share(
+                                current,
+                                /* shareDirectly= */ false,
+                                ShareDelegate.ShareOrigin.TOP_TOOLBAR);
+                    }
+                });
         if (!tab.isIncognitoBranded() && !tab.isNativePage()) {
             boolean pinned = BonePinStore.isTabPinned(tab);
-            items.add(
-                    new ListItemBuilder()
-                            .withTitle(pinned ? "Unpin Tab" : "Pin Tab")
-                            .withClickListener(
-                                    v -> {
-                                        if (tab.isDestroyed()) return;
-                                        if (pinned) {
-                                            BonePinStore.Pin existing =
-                                                    BonePinStore.findByTabId(tab.getId());
-                                            if (existing != null) BonePinStore.unpin(existing);
-                                        } else {
-                                            BonePinStore.pinTab(tab);
-                                        }
-                                        updateChrome();
-                                    })
-                            .build());
+            menu.add(
+                    pinned ? "Unpin Tab" : "Pin Tab",
+                    BoneMenu.ICON_PIN,
+                    () -> {
+                        if (tab.isDestroyed()) return;
+                        if (pinned) {
+                            BonePinStore.Pin existing = BonePinStore.findByTabId(tab.getId());
+                            if (existing != null) BonePinStore.unpin(existing);
+                        } else {
+                            BonePinStore.pinTab(tab);
+                        }
+                        updateChrome();
+                    });
         }
         // Check canPaste() without reading the clipboard until the user actually taps Paste
         // (avoids triggering Android 15's "Bone pasted from your clipboard" toast on long-press).
         if (Clipboard.getInstance().canPaste()) {
-            items.add(
-                    new ListItemBuilder()
-                            .withTitle("Paste")
-                            .withClickListener(
-                                    v -> {
-                                        String clip = Clipboard.getInstance().getCoercedText();
-                                        if (clip != null && !clip.trim().isEmpty()) {
-                                            String query = clip.trim();
-                                            mToolbar.post(() -> openSearch(false, query));
-                                        }
-                                    })
-                            .build());
+            menu.add(
+                    "Paste & Go",
+                    BoneMenu.ICON_PASTE,
+                    () -> {
+                        String clip = Clipboard.getInstance().getCoercedText();
+                        if (clip != null && !clip.trim().isEmpty()) {
+                            String query = clip.trim();
+                            mToolbar.post(() -> openSearch(false, query));
+                        }
+                    });
         }
-        BasicListMenu menu =
-                BrowserUiListMenuUtils.getBasicListMenu(mActivity, items, BoneBrowser::runItem);
-        RectProvider rect = new RectProvider(view.pillRectOnScreen());
-        if (mPillMenu == null) mPillMenu = new ListMenuHost(chrome, null);
-        mPillMenu.setDelegate(menuDelegate(menu, rect), /* overrideOnClickListener= */ false);
-        mPillMenu.showMenu();
+        BoneHaptics.armed(chrome);
+        dismissActiveMenu();
+        mActiveMenu = menu.showAboveRect(view.pillRectOnScreen());
     }
 
     private boolean showNavMenu(View anchor) {
@@ -1240,7 +1231,8 @@ public final class BoneBrowser {
         if (mChromeView != null) mChromeView.onDockLongPressTriggered();
         Tab tab = currentTab();
         if (tab == null || tab.isDestroyed() || isEmptyState(tab)) return false;
-        ModelList items = new ModelList();
+        BoneMenu.Builder menu =
+                new BoneMenu.Builder(mActivity).forceDark(tab.isIncognitoBranded());
         WebContents wc = tab.getWebContents();
         if (wc != null && !wc.isDestroyed()) {
             NavigationController nav = wc.getNavigationController();
@@ -1248,7 +1240,6 @@ public final class BoneBrowser {
             if (history != null) {
                 int cur = history.getCurrentEntryIndex();
                 int count = history.getEntryCount();
-                // Show entries nearest to current position (up to 2 forward + up to 4 back).
                 List<Integer> indices = new ArrayList<>();
                 for (int i = Math.min(count - 1, cur + 2); i > cur; i--) indices.add(i);
                 for (int i = cur - 1; i >= Math.max(0, cur - 4); i--) indices.add(i);
@@ -1258,46 +1249,42 @@ public final class BoneBrowser {
                     String title = entry.getTitle();
                     if (title == null || title.isEmpty()) title = displayHost(entry.getUrl());
                     if (title.isEmpty()) continue;
-                    items.add(
-                            new ListItemBuilder()
-                                    .withTitle((targetIdx < cur ? "← " : "→ ") + title)
-                                    .withIsTextEllipsizedAtEnd(true)
-                                    .withClickListener(
-                                            v -> {
-                                                if (tab.isDestroyed()) return;
-                                                WebContents liveWc = tab.getWebContents();
-                                                if (liveWc == null || liveWc.isDestroyed()) return;
-                                                NavigationController liveNav =
-                                                        liveWc.getNavigationController();
-                                                var fresh = liveNav.getNavigationHistory();
-                                                if (fresh != null
-                                                        && targetIdx >= 0
-                                                        && targetIdx < fresh.getEntryCount()) {
-                                                    liveNav.goToNavigationIndex(targetIdx);
-                                                }
-                                            })
-                                    .build());
+                    menu.add(
+                            title,
+                            targetIdx < cur ? BoneMenu.ICON_BACK : BoneMenu.ICON_FORWARD,
+                            () -> {
+                                if (tab.isDestroyed()) return;
+                                WebContents liveWc = tab.getWebContents();
+                                if (liveWc == null || liveWc.isDestroyed()) return;
+                                NavigationController liveNav = liveWc.getNavigationController();
+                                var fresh = liveNav.getNavigationHistory();
+                                if (fresh != null
+                                        && targetIdx >= 0
+                                        && targetIdx < fresh.getEntryCount()) {
+                                    liveNav.goToNavigationIndex(targetIdx);
+                                }
+                            });
                 }
             }
         }
-        items.add(
-                new ListItemBuilder()
-                        .withTitle("Reload (Bypass Cache)")
-                        .withClickListener(
-                                v -> {
-                                    if (!tab.isDestroyed()) tab.reloadIgnoringCache();
-                                })
-                        .build());
+        menu.add(
+                "Hard Reload",
+                BoneMenu.ICON_RELOAD,
+                () -> {
+                    if (!tab.isDestroyed()) tab.reloadIgnoringCache();
+                });
         if (tab.getUrl().isValid()) {
             GURL copyUrl = tab.getUrl();
-            items.add(
-                    new ListItemBuilder()
-                            .withTitleRes(R.string.copy_link)
-                            .withClickListener(
-                                    v -> Clipboard.getInstance().copyUrlToClipboard(copyUrl))
-                            .build());
+            menu.add(
+                    "Copy Link",
+                    BoneMenu.ICON_COPY,
+                    () -> {
+                        Clipboard.getInstance().copyUrlToClipboard(copyUrl);
+                        showSnackbarFrom(
+                                mActivity.getTabModelSelector(), "Link copied", null, null);
+                    });
         }
-        return showAnchoredMenu(anchor, items);
+        return showBoneMenu(anchor, menu);
     }
 
     private boolean showQuickMenu(View anchor) {
@@ -1311,51 +1298,42 @@ public final class BoneBrowser {
                         : (mActivity.areTabModelsInitialized()
                                 ? mActivity.getTabModelSelector().getCurrentModel().getProfile()
                                 : null);
-        ModelList items = new ModelList();
-        items.add(
-                new ListItemBuilder()
-                        .withTitle("Settings")
-                        .withClickListener(
-                                v ->
-                                        SettingsNavigationFactory.createSettingsNavigation()
-                                                .startSettings(mActivity))
-                        .build());
-        items.add(
-                new ListItemBuilder()
-                        .withTitle("History")
-                        .withClickListener(
-                                v -> {
-                                    if (profile != null) {
-                                        HistoryManagerUtils.showHistoryManager(
-                                                mActivity.getWindowAndroid(), liveTab, profile);
-                                    } else {
-                                        mActivity.onOptionsItemSelected(
-                                                R.id.open_history_menu_id, null);
-                                    }
-                                })
-                        .build());
-        items.add(
-                new ListItemBuilder()
-                        .withTitle("Downloads")
-                        .withClickListener(
-                                v ->
-                                        DownloadUtils.showDownloadManager(
-                                                mActivity,
-                                                liveTab,
-                                                profile != null ? profile.getOtrProfileId() : null,
-                                                DownloadOpenSource.MENU))
-                        .build());
+        BoneMenu.Builder menu =
+                new BoneMenu.Builder(mActivity)
+                        .forceDark(liveTab != null && liveTab.isIncognitoBranded());
         if (liveTab != null && !isEmptyState(liveTab) && !liveTab.isNativePage()) {
-            items.add(
-                    new ListItemBuilder()
-                            .withTitle("Find in Page")
-                            .withClickListener(
-                                    v ->
-                                            mActivity.onOptionsItemSelected(
-                                                    R.id.find_in_page_id, null))
-                            .build());
+            menu.add(
+                    "Find in Page",
+                    BoneMenu.ICON_FIND,
+                    () -> mActivity.onOptionsItemSelected(R.id.find_in_page_id, null));
         }
-        return showAnchoredMenu(anchor, items);
+        menu.add(
+                "History",
+                BoneMenu.ICON_HISTORY,
+                () -> {
+                    if (profile != null) {
+                        HistoryManagerUtils.showHistoryManager(
+                                mActivity.getWindowAndroid(), liveTab, profile);
+                    } else {
+                        mActivity.onOptionsItemSelected(R.id.open_history_menu_id, null);
+                    }
+                });
+        menu.add(
+                "Downloads",
+                BoneMenu.ICON_DOWNLOADS,
+                () ->
+                        DownloadUtils.showDownloadManager(
+                                mActivity,
+                                liveTab,
+                                profile != null ? profile.getOtrProfileId() : null,
+                                DownloadOpenSource.MENU));
+        menu.add(
+                "Settings",
+                BoneMenu.ICON_SETTINGS,
+                () ->
+                        SettingsNavigationFactory.createSettingsNavigation()
+                                .startSettings(mActivity));
+        return showBoneMenu(anchor, menu);
     }
 
     private boolean showPlusMenu(View anchor) {
@@ -1367,40 +1345,20 @@ public final class BoneBrowser {
         Profile profile = selector.getModel(false).getProfile();
         boolean incognitoEnabled =
                 profile != null && IncognitoUtils.isIncognitoModeEnabled(profile);
-        ModelList items = new ModelList();
-        items.add(
-                new ListItemBuilder()
-                        .withTitle("New Tab")
-                        .withClickListener(v -> openSearchFrom(selector, /* incognito= */ false))
-                        .build());
+        BoneMenu.Builder menu =
+                new BoneMenu.Builder(mActivity).forceDark(selector.isIncognitoSelected());
+        menu.add(
+                "New Tab",
+                BoneMenu.ICON_PLUS,
+                () -> openSearchFrom(selector, /* incognito= */ false));
         if (incognitoEnabled) {
-            items.add(
-                    new ListItemBuilder()
-                            .withTitle("New Private Tab")
-                            .withStartIconRes(R.drawable.ic_incognito)
-                            .withClickListener(v -> openSearchFrom(selector, /* incognito= */ true))
-                            .build());
+            menu.add(
+                    "New Private Tab",
+                    BoneMenu.ICON_PRIVATE,
+                    () -> openSearchFrom(selector, /* incognito= */ true));
         }
-        items.add(
-                new ListItemBuilder()
-                        .withTitle("Scan QR Code")
-                        .withClickListener(v -> openQrScanner())
-                        .build());
-        return showAnchoredMenu(anchor, items);
-    }
-
-    private boolean showAnchoredMenu(View anchor, ModelList items) {
-        if (mActivity.isActivityFinishingOrDestroyed() || items.size() == 0) return false;
-        BoneHaptics.armed(anchor);
-        BasicListMenu menu =
-                BrowserUiListMenuUtils.getBasicListMenu(mActivity, items, BoneBrowser::runItem);
-        if (mActionMenu != null) mActionMenu.dismiss();
-        mActionMenu = new ListMenuHost(anchor, null);
-        mActionMenu.setDelegate(
-                menuDelegate(menu, MenuBuilderHelper.getRectProvider(anchor)),
-                /* overrideOnClickListener= */ false);
-        mActionMenu.showMenu();
-        return true;
+        menu.add("Scan QR Code", BoneMenu.ICON_QR, this::openQrScanner);
+        return showBoneMenu(anchor, menu);
     }
 
     private boolean showTabsMenu(View anchor) {
@@ -1418,49 +1376,27 @@ public final class BoneBrowser {
                         && !current.isDestroyed()
                         && !isEmptyState(current)
                         && !BonePinStore.isTabPinned(current);
-        ModelList items = new ModelList();
-        items.add(
-                new ListItemBuilder()
-                        .withTitleRes(R.string.close_tab)
-                        .withStartIconRes(R.drawable.btn_close)
-                        .withEnabled(canCloseCurrent)
-                        .withClickListener(
-                                x -> mActivity.onOptionsItemSelected(R.id.close_tab, null))
-                        .build());
-        items.add(
-                new ListItemBuilder()
-                        .withTitleRes(R.string.menu_new_incognito_tab)
-                        .withStartIconRes(R.drawable.ic_incognito)
-                        .withEnabled(incognitoEnabled)
-                        .withClickListener(x -> openSearchFrom(selector, /* incognito= */ true))
-                        .build());
-        BasicListMenu menu =
-                BrowserUiListMenuUtils.getBasicListMenu(mActivity, items, BoneBrowser::runItem);
-        if (mTabsMenu == null) mTabsMenu = new ListMenuHost(anchor, null);
-        mTabsMenu.setDelegate(
-                menuDelegate(menu, MenuBuilderHelper.getRectProvider(anchor)),
-                /* overrideOnClickListener= */ false);
-        mTabsMenu.showMenu();
-        return true;
+        BoneMenu.Builder menu =
+                new BoneMenu.Builder(mActivity).forceDark(selector.isIncognitoSelected());
+        menu.addDestructive(
+                "Close Tab",
+                BoneMenu.ICON_CLOSE,
+                canCloseCurrent,
+                () -> mActivity.onOptionsItemSelected(R.id.close_tab, null));
+        menu.add(
+                "New Private Tab",
+                BoneMenu.ICON_PRIVATE,
+                incognitoEnabled,
+                () -> openSearchFrom(selector, /* incognito= */ true));
+        return showBoneMenu(anchor, menu);
     }
 
-    private static void runItem(PropertyModel item, View view) {
-        View.OnClickListener listener = item.get(ListMenuItemProperties.CLICK_LISTENER);
-        if (listener != null) listener.onClick(view);
-    }
-
-    private static ListMenuDelegate menuDelegate(ListMenu menu, RectProvider rect) {
-        return new ListMenuDelegate() {
-            @Override
-            public ListMenu getListMenu() {
-                return menu;
-            }
-
-            @Override
-            public RectProvider getRectProvider(View listMenuButton) {
-                return rect;
-            }
-        };
+    private boolean showBoneMenu(View anchor, BoneMenu.Builder menu) {
+        if (mActivity.isActivityFinishingOrDestroyed() || menu.isEmpty()) return false;
+        BoneHaptics.armed(anchor);
+        dismissActiveMenu();
+        mActiveMenu = menu.show(anchor);
+        return mActiveMenu != null;
     }
 
     // ---------------------------------------------------------------------------------------

@@ -6,7 +6,6 @@ package org.chromium.bone;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -19,7 +18,6 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -195,9 +193,9 @@ public class BoneSwitcherLayout extends Layout {
     private float mViewportTop;
     private final int[] mLocation = new int[2];
     private @Nullable TextView mHeader;
-    private @Nullable LinearLayout mFocusLabel;
-    private @Nullable TextView mFocusTitle;
-    private @Nullable TextView mFocusDomain;
+    private @Nullable FrameLayout mFocusDeck;
+    private @Nullable FocusSlot mFocusSlotA;
+    private @Nullable FocusSlot mFocusSlotB;
     private @Nullable TextView mEmptyNormalHint;
     private @Nullable TextView mEmptyPrivateHint;
     private @Nullable ScrollView mClosedScroll;
@@ -209,12 +207,11 @@ public class BoneSwitcherLayout extends Layout {
     private @Nullable TextView mSegClosed;
     private @Nullable ImageButton mPlusBtn;
     private @Nullable GradientDrawable mPlusBg;
-    private @Nullable GradientDrawable mPlusSheen;
     private @Nullable SwitcherPlusIcon mPlusIcon;
     private @Nullable LinearLayout mQrBubble;
     private @Nullable GradientDrawable mQrBubbleBg;
     private @Nullable TextView mQrBubbleText;
-    private @Nullable AlertDialog mContextDialog;
+    private @Nullable BoneMenu mContextMenu;
     private boolean mQrArmed;
     private boolean mClosedDirty = true;
     private int mLastSegNormal = -1;
@@ -236,6 +233,35 @@ public class BoneSwitcherLayout extends Layout {
                                 updateSegmentLabelsAndThumb();
                                 requestUpdate();
                             });
+
+    private final Runnable mToastListener =
+            () -> ThreadUtils.postOnUiThread(this::requestUpdate);
+
+    private static final class FocusSlot extends LinearLayout {
+        final TextView title;
+        final TextView domain;
+
+        FocusSlot(Context context, float u) {
+            super(context);
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+            title = new TextView(context);
+            title.setTextColor(0xFFF5F5F8);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14.5f * u);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setGravity(Gravity.CENTER_HORIZONTAL);
+            domain = new TextView(context);
+            domain.setTextColor(0x99F5F5F8);
+            domain.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11.5f * u);
+            domain.setSingleLine(true);
+            domain.setEllipsize(TextUtils.TruncateAt.END);
+            domain.setGravity(Gravity.CENTER_HORIZONTAL);
+            addView(title);
+            addView(domain);
+        }
+    }
 
     private static final class Card {
         final int tabId;
@@ -584,6 +610,7 @@ public class BoneSwitcherLayout extends Layout {
         attachRecentlyClosedBridge();
         BonePinStore.addListener(mPinsListener);
         BoneAccent.addListener(mAccentListener);
+        BoneToast.addVisibilityListener(mToastListener);
 
         if (selector != null && mModelObserver == null) {
             mModelObserver =
@@ -766,10 +793,11 @@ public class BoneSwitcherLayout extends Layout {
         mPeerBucket = -1;
         mQrArmed = false;
         mQrPop.set(0f);
-        dismissContextDialog();
+        dismissContextMenu();
         mFilter.reset();
         BonePinStore.removeListener(mPinsListener);
         BoneAccent.removeListener(mAccentListener);
+        BoneToast.removeVisibilityListener(mToastListener);
         detachRecentlyClosedBridge();
         if (mModelObserver != null) {
             mModelObserver.destroy();
@@ -1868,30 +1896,29 @@ public class BoneSwitcherLayout extends Layout {
         overlay.addView(header, headerLp);
         mHeader = header;
 
-        // Focused card title + domain directly beneath the front card.
-        LinearLayout focusLabel = new LinearLayout(context);
-        focusLabel.setOrientation(LinearLayout.VERTICAL);
-        focusLabel.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView focusTitle = new TextView(context);
-        focusTitle.setTextColor(0xFFF5F5F8);
-        focusTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14.5f * u);
-        focusTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        focusTitle.setSingleLine(true);
-        focusTitle.setEllipsize(TextUtils.TruncateAt.END);
-        focusTitle.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView focusDomain = new TextView(context);
-        focusDomain.setTextColor(0x99F5F5F8);
-        focusDomain.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11.5f * u);
-        focusDomain.setSingleLine(true);
-        focusDomain.setEllipsize(TextUtils.TruncateAt.END);
-        focusDomain.setGravity(Gravity.CENTER_HORIZONTAL);
-        focusLabel.addView(focusTitle);
-        focusLabel.addView(focusDomain);
-        int lblW = Math.round(widthPx() * 0.72f);
-        overlay.addView(focusLabel, new FrameLayout.LayoutParams(lblW, -2));
-        mFocusLabel = focusLabel;
-        mFocusTitle = focusTitle;
-        mFocusDomain = focusDomain;
+        // 1:1 sliding focused-card title + domain deck directly beneath the cards.
+        FrameLayout focusDeck = new FrameLayout(context);
+        focusDeck.setClipChildren(true);
+        focusDeck.setClipToPadding(true);
+        int lblW = Math.round(widthPx() * 0.74f);
+        FocusSlot slotA = new FocusSlot(context, u);
+        FocusSlot slotB = new FocusSlot(context, u);
+        slotB.setVisibility(View.GONE);
+        focusDeck.addView(
+                slotA,
+                new FrameLayout.LayoutParams(
+                        lblW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        focusDeck.addView(
+                slotB,
+                new FrameLayout.LayoutParams(
+                        lblW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        overlay.addView(
+                focusDeck,
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        mFocusDeck = focusDeck;
+        mFocusSlotA = slotA;
+        mFocusSlotB = slotB;
 
         // Calm empty-bucket hints (one per card bucket so both slide horizontally together).
         TextView emptyNormalHint = makeEmptyHint(context, "No open tabs\nTap + to search", dp);
@@ -1946,15 +1973,10 @@ public class BoneSwitcherLayout extends Layout {
 
         GradientDrawable segBase = new GradientDrawable();
         segBase.setCornerRadius(pillRadius);
-        segBase.setColor(0xE018181F);
-        segBase.setStroke(Math.max(1, Math.round(0.85f * dp)), 0x26FFFFFF);
-        GradientDrawable segSheen =
-                new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[] {0x26FFFFFF, Color.TRANSPARENT});
-        segSheen.setCornerRadius(pillRadius);
-        segPill.setBackground(new LayerDrawable(new GradientDrawable[] {segBase, segSheen}));
-        segPill.setElevation(10f * dp);
+        segBase.setColor(0xEE18181F);
+        segBase.setStroke(Math.max(1, Math.round(0.75f * dp)), 0x1EFFFFFF);
+        segPill.setBackground(segBase);
+        segPill.setElevation(8f * dp);
         segPill.setOutlineProvider(
                 new ViewOutlineProvider() {
                     @Override
@@ -1990,25 +2012,19 @@ public class BoneSwitcherLayout extends Layout {
         segLp.setMarginEnd(Math.round(8 * dp));
         barRow.addView(segPill, segLp);
 
-        // Detached 54dp frosted Glass / accent "+" circle (exact same size & position as browsing "+").
+        // Detached 54dp clean "+" circle (exact same size & position as browsing "+").
         ImageButton plus = new ImageButton(context);
         GradientDrawable plusBg = new GradientDrawable();
         plusBg.setShape(GradientDrawable.OVAL);
-        GradientDrawable plusSheen =
-                new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[] {0x28FFFFFF, Color.TRANSPARENT});
-        plusSheen.setShape(GradientDrawable.OVAL);
-        LayerDrawable plusLayers = new LayerDrawable(new GradientDrawable[] {plusBg, plusSheen});
         GradientDrawable plusMask = new GradientDrawable();
         plusMask.setShape(GradientDrawable.OVAL);
         plusMask.setColor(Color.WHITE);
         plus.setBackground(
-                new RippleDrawable(ColorStateList.valueOf(0x38FFFFFF), plusLayers, plusMask));
+                new RippleDrawable(ColorStateList.valueOf(0x38FFFFFF), plusBg, plusMask));
         SwitcherPlusIcon plusIcon = new SwitcherPlusIcon(dp);
         plus.setImageDrawable(plusIcon);
         plus.setScaleType(ImageView.ScaleType.CENTER);
-        plus.setElevation(10f * dp);
+        plus.setElevation(8f * dp);
         plus.setContentDescription("New tab or swipe up to scan QR");
         plus.setOutlineProvider(
                 new ViewOutlineProvider() {
@@ -2020,7 +2036,6 @@ public class BoneSwitcherLayout extends Layout {
         attachSwitcherPlusGestures(plus, dp);
         mPlusBtn = plus;
         mPlusBg = plusBg;
-        mPlusSheen = plusSheen;
         mPlusIcon = plusIcon;
         barRow.addView(plus, new LinearLayout.LayoutParams(pillH, pillH));
 
@@ -2247,18 +2262,12 @@ public class BoneSwitcherLayout extends Layout {
             int privFill = BoneAccent.buttonFill(ctx, true, true);
             int baseStroke = BoneAccent.buttonStroke(ctx, true, false);
             int privStroke = BoneAccent.buttonStroke(ctx, true, true);
-            int baseSheen = BoneAccent.buttonSheenTop(ctx, true, false);
-            int privSheen = BoneAccent.buttonSheenTop(ctx, true, true);
             int baseInk = BoneAccent.iconOnButton(ctx, true, false);
             int privInk = BoneAccent.iconOnButton(ctx, true, true);
             mPlusBg.setColor(argbLerp(baseFill, privFill, privateMix));
             mPlusBg.setStroke(
-                    Math.max(1, Math.round(0.85f * mDpToPx)),
+                    Math.max(1, Math.round(0.75f * mDpToPx)),
                     argbLerp(baseStroke, privStroke, privateMix));
-            if (mPlusSheen != null) {
-                mPlusSheen.setColors(
-                        new int[] {argbLerp(baseSheen, privSheen, privateMix), Color.TRANSPARENT});
-            }
             if (mPlusIcon != null) {
                 mPlusIcon.setColor(argbLerp(baseInk, privInk, privateMix));
             }
@@ -2278,11 +2287,11 @@ public class BoneSwitcherLayout extends Layout {
         return (aa << 24) | (ar << 16) | (ag << 8) | ab;
     }
 
-    private void dismissContextDialog() {
-        if (mContextDialog != null && mContextDialog.isShowing()) {
-            mContextDialog.dismiss();
+    private void dismissContextMenu() {
+        if (mContextMenu != null) {
+            mContextMenu.dismiss();
+            mContextMenu = null;
         }
-        mContextDialog = null;
     }
 
     private boolean isIncognitoAllowed(@Nullable TabModelSelector selector) {
@@ -2308,11 +2317,11 @@ public class BoneSwitcherLayout extends Layout {
         boolean canPin = !card.incognito && !BoneBrowser.isEmptyState(tab) && !tab.isNativePage();
         String title = !TextUtils.isEmpty(tab.getTitle()) ? tab.getTitle() : tab.getUrl().getHost();
 
-        List<String> labels = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
+        BoneMenu.Builder menu = new BoneMenu.Builder(ctx).forceDark(true).header(title, null);
         if (canPin) {
-            labels.add(pinned ? "Unpin Tab" : "Pin Tab");
-            actions.add(
+            menu.add(
+                    pinned ? "Unpin Tab" : "Pin Tab",
+                    BoneMenu.ICON_PIN,
                     () -> {
                         if (tab.isDestroyed()) return;
                         if (pinned) {
@@ -2328,20 +2337,23 @@ public class BoneSwitcherLayout extends Layout {
                     });
         }
         if (tab.getUrl().isValid() && !UrlUtilities.isNtpUrl(tab.getUrl())) {
-            labels.add("Copy Link");
-            actions.add(
+            menu.add(
+                    "Copy Link",
+                    BoneMenu.ICON_COPY,
                     () -> {
                         if (tab.isDestroyed()) return;
                         Clipboard.getInstance().copyUrlToClipboard(tab.getUrl());
                         BoneBrowser.showSnackbarFrom(selector, "Link copied", null, null);
                     });
-            labels.add("Share");
-            actions.add(
+            menu.add(
+                    "Share",
+                    BoneMenu.ICON_SHARE,
                     () -> {
                         if (!tab.isDestroyed()) BoneBrowser.shareTabFrom(selector, tab);
                     });
-            labels.add("Duplicate Tab");
-            actions.add(
+            menu.add(
+                    "Duplicate Tab",
+                    BoneMenu.ICON_DUPLICATE,
                     () -> {
                         if (tab.isDestroyed()) return;
                         selector.openNewTab(
@@ -2353,8 +2365,10 @@ public class BoneSwitcherLayout extends Layout {
                     });
         }
         if (!pinned) {
-            labels.add("Close Tab");
-            actions.add(
+            menu.addDestructive(
+                    "Close Tab",
+                    BoneMenu.ICON_CLOSE,
+                    true,
                     () -> {
                         card.closing = true;
                         float viewUnits = (getHeight() * mDpToPx) / unit();
@@ -2367,8 +2381,10 @@ public class BoneSwitcherLayout extends Layout {
             if (other != card && !isCardPinned(other)) closableOthers++;
         }
         if (closableOthers > 0) {
-            labels.add("Close Other Tabs");
-            actions.add(
+            menu.addDestructive(
+                    "Close Other Tabs",
+                    BoneMenu.ICON_CLOSE,
+                    true,
                     () -> {
                         List<Tab> toClose = new ArrayList<>();
                         for (Card other : mCards) {
@@ -2388,19 +2404,9 @@ public class BoneSwitcherLayout extends Layout {
                         }
                     });
         }
-        if (labels.isEmpty()) return;
-        dismissContextDialog();
-        mContextDialog =
-                new AlertDialog.Builder(ctx)
-                        .setTitle(title)
-                        .setItems(
-                                labels.toArray(new String[0]),
-                                (d, which) -> {
-                                    if (which >= 0 && which < actions.size()) {
-                                        actions.get(which).run();
-                                    }
-                                })
-                        .show();
+        if (menu.isEmpty()) return;
+        dismissContextMenu();
+        mContextMenu = menu.show(null);
     }
 
     private void showBucketLongPressMenu(int bucket) {
@@ -2408,13 +2414,14 @@ public class BoneSwitcherLayout extends Layout {
         if (selector == null) return;
         Context ctx = mOverlay != null ? mOverlay.getContext() : getContext();
         if (!canShowDialog(ctx)) return;
-        List<String> labels = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        String title;
+        View anchor =
+                bucket == BUCKET_NORMAL
+                        ? mSegNormal
+                        : bucket == BUCKET_PRIVATE ? mSegPrivate : mSegClosed;
+        BoneMenu.Builder menu = new BoneMenu.Builder(ctx).forceDark(true);
         if (bucket == BUCKET_NORMAL) {
-            title = "Tabs";
-            labels.add("New Tab");
-            actions.add(() -> BoneBrowser.openSearchFrom(selector, false));
+            menu.header("Tabs", null);
+            menu.add("New Tab", BoneMenu.ICON_PLUS, () -> BoneBrowser.openSearchFrom(selector, false));
             boolean hasUnpinned = false;
             if (selector.isTabStateInitialized()) {
                 TabModel regular = selector.getModel(false);
@@ -2430,8 +2437,10 @@ public class BoneSwitcherLayout extends Layout {
                 }
             }
             if (hasUnpinned) {
-                labels.add("Close All Unpinned Tabs");
-                actions.add(
+                menu.addDestructive(
+                        "Close Unpinned Tabs",
+                        BoneMenu.ICON_CLOSE,
+                        true,
                         () -> {
                             TabModel regular = selector.getModel(false);
                             List<Tab> toClose = new ArrayList<>();
@@ -2456,14 +2465,18 @@ public class BoneSwitcherLayout extends Layout {
                         });
             }
         } else if (bucket == BUCKET_PRIVATE) {
-            title = "Private";
+            menu.header("Private", null);
             if (isIncognitoAllowed(selector)) {
-                labels.add("New Private Tab");
-                actions.add(() -> BoneBrowser.openSearchFrom(selector, true));
+                menu.add(
+                        "New Private Tab",
+                        BoneMenu.ICON_PRIVATE,
+                        () -> BoneBrowser.openSearchFrom(selector, true));
             }
             if (countPrivateTabs() > 0) {
-                labels.add("Close All Private Tabs");
-                actions.add(
+                menu.addDestructive(
+                        "Close All Private",
+                        BoneMenu.ICON_CLOSE,
+                        true,
                         () -> {
                             TabModel incog = selector.getModel(true);
                             incog.getTabRemover()
@@ -2476,13 +2489,17 @@ public class BoneSwitcherLayout extends Layout {
                         });
             }
         } else {
-            title = "Recently Closed";
+            menu.header("Recently Closed", null);
             if (!mClosedTabs.isEmpty() && mRecentlyClosedBridge != null) {
                 RecentlyClosedTab firstClosed = mClosedTabs.get(0);
-                labels.add("Restore Last Closed");
-                actions.add(() -> restoreClosedEntry(firstClosed));
-                labels.add("Clear Recently Closed");
-                actions.add(
+                menu.add(
+                        "Restore Last Closed",
+                        BoneMenu.ICON_RESTORE,
+                        () -> restoreClosedEntry(firstClosed));
+                menu.addDestructive(
+                        "Clear History",
+                        BoneMenu.ICON_CLOSE,
+                        true,
                         () -> {
                             if (mRecentlyClosedBridge != null) {
                                 mRecentlyClosedBridge.clearRecentlyClosedEntries();
@@ -2493,19 +2510,9 @@ public class BoneSwitcherLayout extends Layout {
                         });
             }
         }
-        if (labels.isEmpty()) return;
-        dismissContextDialog();
-        mContextDialog =
-                new AlertDialog.Builder(ctx)
-                        .setTitle(title)
-                        .setItems(
-                                labels.toArray(new String[0]),
-                                (d, which) -> {
-                                    if (which >= 0 && which < actions.size()) {
-                                        actions.get(which).run();
-                                    }
-                                })
-                        .show();
+        if (menu.isEmpty()) return;
+        dismissContextMenu();
+        mContextMenu = menu.show(anchor);
     }
 
     private void showPlusLongPressMenu() {
@@ -2513,27 +2520,17 @@ public class BoneSwitcherLayout extends Layout {
         if (selector == null) return;
         Context ctx = mOverlay != null ? mOverlay.getContext() : getContext();
         if (!canShowDialog(ctx)) return;
-        List<String> labels = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        labels.add("New Tab");
-        actions.add(() -> BoneBrowser.openSearchFrom(selector, false));
+        BoneMenu.Builder menu = new BoneMenu.Builder(ctx).forceDark(true);
+        menu.add("New Tab", BoneMenu.ICON_PLUS, () -> BoneBrowser.openSearchFrom(selector, false));
         if (isIncognitoAllowed(selector)) {
-            labels.add("New Private Tab");
-            actions.add(() -> BoneBrowser.openSearchFrom(selector, true));
+            menu.add(
+                    "New Private Tab",
+                    BoneMenu.ICON_PRIVATE,
+                    () -> BoneBrowser.openSearchFrom(selector, true));
         }
-        labels.add("Scan QR Code");
-        actions.add(() -> BoneBrowser.openScanFrom(selector));
-        dismissContextDialog();
-        mContextDialog =
-                new AlertDialog.Builder(ctx)
-                        .setItems(
-                                labels.toArray(new String[0]),
-                                (d, which) -> {
-                                    if (which >= 0 && which < actions.size()) {
-                                        actions.get(which).run();
-                                    }
-                                })
-                        .show();
+        menu.add("Scan QR Code", BoneMenu.ICON_QR, () -> BoneBrowser.openScanFrom(selector));
+        dismissContextMenu();
+        mContextMenu = menu.show(mPlusBtn);
     }
 
     private void restoreClosedEntry(RecentlyClosedTab entry) {
@@ -2555,13 +2552,12 @@ public class BoneSwitcherLayout extends Layout {
         if (!canShowDialog(ctx)) return;
         String title =
                 !TextUtils.isEmpty(entry.getTitle()) ? entry.getTitle() : entry.getUrl().getHost();
-        List<String> labels = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        labels.add("Restore Tab");
-        actions.add(() -> restoreClosedEntry(entry));
+        BoneMenu.Builder menu = new BoneMenu.Builder(ctx).forceDark(true).header(title, null);
+        menu.add("Restore Tab", BoneMenu.ICON_RESTORE, () -> restoreClosedEntry(entry));
         if (isIncognitoAllowed(selector)) {
-            labels.add("Open in Private Tab");
-            actions.add(
+            menu.add(
+                    "Open in Private",
+                    BoneMenu.ICON_PRIVATE,
                     () -> {
                         selector.openNewTab(
                                 new LoadUrlParams(entry.getUrl().getSpec(), PageTransition.LINK),
@@ -2572,24 +2568,15 @@ public class BoneSwitcherLayout extends Layout {
                         mManager.showLayout(LayoutType.BROWSING, false);
                     });
         }
-        labels.add("Copy Link");
-        actions.add(
+        menu.add(
+                "Copy Link",
+                BoneMenu.ICON_COPY,
                 () -> {
                     Clipboard.getInstance().copyUrlToClipboard(entry.getUrl());
                     BoneBrowser.showSnackbarFrom(selector, "Link copied", null, null);
                 });
-        dismissContextDialog();
-        mContextDialog =
-                new AlertDialog.Builder(ctx)
-                        .setTitle(title)
-                        .setItems(
-                                labels.toArray(new String[0]),
-                                (d, which) -> {
-                                    if (which >= 0 && which < actions.size()) {
-                                        actions.get(which).run();
-                                    }
-                                })
-                        .show();
+        dismissContextMenu();
+        mContextMenu = menu.show(null);
     }
 
     private void rebuildClosedListUi() {
@@ -2853,39 +2840,62 @@ public class BoneSwitcherLayout extends Layout {
             }
         }
 
-        // Focused front card title & domain directly below it (slides smoothly with its bucket).
-        if (mFocusLabel != null && mFocusTitle != null && mFocusDomain != null) {
+        // 1:1 sliding title & domain deck beneath the cards (glides pixel-for-pixel with mPos.x,
+        // and cleanly yields while a BoneToast is visible so two strings never collide).
+        if (mFocusDeck != null && mFocusSlotA != null && mFocusSlotB != null) {
             float bucketDelta = Math.abs(mCardBucket - bp);
-            if (mCards.isEmpty() || bucketDelta >= 0.95f || uiAlpha <= 0.02f) {
-                mFocusLabel.setVisibility(View.GONE);
+            if (mCards.isEmpty()
+                    || bucketDelta >= 0.95f
+                    || uiAlpha <= 0.02f
+                    || BoneToast.isAnyShowing()) {
+                mFocusDeck.setVisibility(View.GONE);
             } else {
-                int frontIdx = Math.max(0, Math.min(mCards.size() - 1, Math.round(mPos.x)));
-                Card frontCard = mCards.get(frontIdx);
-                CardPose pose = cardPose(f, frontIdx, frontCard);
-                if (pose == null || pose.ad > 0.55f) {
-                    mFocusLabel.setVisibility(View.GONE);
+                int n = mCards.size();
+                int idx0 = Math.max(0, Math.min(n - 1, (int) Math.floor(mPos.x)));
+                int idx1 = Math.min(n - 1, idx0 + 1);
+                float frac = mPos.x - idx0;
+                float bucketFade = clamp(1f - bucketDelta * 0.9f, 0f, 1f);
+                float bucketOffsetX = (mCardBucket - bp) * f.width + mBarFollowX.x;
+                float labelPitch = f.width * 0.72f;
+                float baseCardBottom =
+                        lerp(f.pageTop, f.bandCenterY - f.pageHeight * f.baseScale * 0.5f, f.s1)
+                                + f.pageHeight * f.baseScale;
+                mFocusDeck.setTranslationY(mViewportTop + baseCardBottom + 13f * f.unit);
+                mFocusDeck.setVisibility(View.VISIBLE);
+
+                Card cardA = mCards.get(idx0);
+                bindFocusSlot(mFocusSlotA, cardA);
+                float liftFadeA =
+                        cardA.lift.x < 0 ? clamp(1f + cardA.lift.x / 220f, 0f, 1f) : 1f;
+                float alphaA =
+                        uiAlpha
+                                * bucketFade
+                                * liftFadeA
+                                * clamp(1f - Math.abs(frac) * 1.15f, 0f, 1f);
+                mFocusSlotA.setTranslationX(-frac * labelPitch + bucketOffsetX);
+                mFocusSlotA.setTranslationY(cardA.lift.x * f.unit * 0.22f);
+                mFocusSlotA.setAlpha(alphaA);
+                mFocusSlotA.setVisibility(alphaA > 0.01f ? View.VISIBLE : View.INVISIBLE);
+
+                if (idx1 != idx0 && frac > 0.001f) {
+                    Card cardB = mCards.get(idx1);
+                    bindFocusSlot(mFocusSlotB, cardB);
+                    float liftFadeB =
+                            cardB.lift.x < 0 ? clamp(1f + cardB.lift.x / 220f, 0f, 1f) : 1f;
+                    float alphaB =
+                            uiAlpha * bucketFade * liftFadeB * clamp(frac * 1.15f, 0f, 1f);
+                    mFocusSlotB.setTranslationX((1f - frac) * labelPitch + bucketOffsetX);
+                    mFocusSlotB.setTranslationY(cardB.lift.x * f.unit * 0.22f);
+                    mFocusSlotB.setAlpha(alphaB);
+                    mFocusSlotB.setVisibility(alphaB > 0.01f ? View.VISIBLE : View.INVISIBLE);
                 } else {
-                    bindFocusLabel(frontCard);
-                    float focusFade = clamp(1f - pose.ad / 0.52f, 0f, 1f);
-                    float bucketFade = clamp(1f - bucketDelta * 0.9f, 0f, 1f);
-                    float bucketOffsetX = (mCardBucket - bp) * f.width + mBarFollowX.x;
-                    float cxLocal = (pose.x - bucketOffsetX) + f.width * pose.scaleX * 0.5f;
-                    float top = pose.y + f.pageHeight * pose.scaleY + 12f * f.unit;
-                    float lblW = mFocusLabel.getLayoutParams().width;
-                    float padX = 16f * dp;
-                    float txLocal =
-                            clamp(cxLocal - lblW * 0.5f, padX, Math.max(padX, f.width - lblW - padX));
-                    mFocusLabel.setTranslationX(txLocal + bucketOffsetX);
-                    mFocusLabel.setTranslationY(mViewportTop + top);
-                    mFocusLabel.setAlpha(uiAlpha * pose.alpha * focusFade * bucketFade);
-                    mFocusLabel.setVisibility(View.VISIBLE);
+                    mFocusSlotB.setVisibility(View.GONE);
                 }
             }
         }
     }
 
-    private void bindFocusLabel(Card card) {
-        if (mFocusTitle == null || mFocusDomain == null) return;
+    private void bindFocusSlot(FocusSlot slot, Card card) {
         Tab tab = mTabModelSelector != null ? mTabModelSelector.getTabById(card.tabId) : null;
         String title = "";
         String domain = "";
@@ -2903,9 +2913,9 @@ public class BoneSwitcherLayout extends Layout {
         } else if (BonePinStore.isPinnedTabId(card.tabId)) {
             domain = domain.isEmpty() ? "Pinned" : "Pinned · " + domain;
         }
-        if (!title.contentEquals(mFocusTitle.getText())) mFocusTitle.setText(title);
-        if (!domain.contentEquals(mFocusDomain.getText())) mFocusDomain.setText(domain);
-        mFocusDomain.setVisibility(domain.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!title.contentEquals(slot.title.getText())) slot.title.setText(title);
+        if (!domain.contentEquals(slot.domain.getText())) slot.domain.setText(domain);
+        slot.domain.setVisibility(domain.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     // ---------------------------------------------------------------------------------------
