@@ -54,8 +54,6 @@ import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.R;
 import org.chromium.chrome.browser.app.ChromeActivity;
 import org.chromium.chrome.browser.desktop_site.DesktopSiteUtils;
-import org.chromium.chrome.browser.download.DownloadOpenSource;
-import org.chromium.chrome.browser.download.DownloadUtils;
 import org.chromium.chrome.browser.history.HistoryManagerUtils;
 import org.chromium.chrome.browser.night_mode.WebContentsDarkModeController;
 import org.chromium.chrome.browser.profiles.Profile;
@@ -321,14 +319,7 @@ final class BoneControlCenter {
                         SheetIcon.DOWNLOADS,
                         "Downloads",
                         true,
-                        () -> {
-                            Profile p = resolveProfile(mActivity, mTab);
-                            DownloadUtils.showDownloadManager(
-                                    mActivity,
-                                    mTab,
-                                    p != null ? p.getOtrProfileId() : null,
-                                    DownloadOpenSource.MENU);
-                        }));
+                        () -> BoneDownloadsSheet.show(mActivity, resolveProfile(mActivity, mTab))));
         rows.add(
                 new RowSpec(
                         SheetIcon.SETTINGS,

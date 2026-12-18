@@ -1,0 +1,27 @@
+diff --git a/components/download/internal/common/download_item_impl.cc b/components/download/internal/common/download_item_impl.cc
+index 9c382cd16d98dae658bd02242c8227feed04935b..f4c398f36eb5ac8e3335ed8e0bb4e5ef382ea6cb 100644
+--- a/components/download/internal/common/download_item_impl.cc
++++ b/components/download/internal/common/download_item_impl.cc
+@@ -281,7 +281,7 @@ class DownloadItemActivatedData
+ }  // namespace
+ 
+ // The maximum number of attempts we will make to resume automatically.
+-const int DownloadItemImpl::kMaxAutoResumeAttempts = 5;
++const int DownloadItemImpl::kMaxAutoResumeAttempts = 25;
+ 
+ DownloadItemImpl::RequestInfo::RequestInfo(
+     const std::vector<GURL>& url_chain,
+@@ -913,10 +913,9 @@ bool DownloadItemImpl::CanResume() const {
+ 
+     case INTERRUPTED_INTERNAL: {
+       ResumeMode resume_mode = GetResumeMode();
+-      // Only allow Resume() calls if the resumption mode requires a user
+-      // action.
+-      return resume_mode == ResumeMode::USER_RESTART ||
+-             resume_mode == ResumeMode::USER_CONTINUE;
++      // Allow manual Resume() for any non-terminal interrupted resumption mode
++      // (including transient errors that normally use IMMEDIATE_*).
++      return resume_mode != ResumeMode::INVALID;
+     }
+ 
+     case MAX_DOWNLOAD_INTERNAL_STATE:

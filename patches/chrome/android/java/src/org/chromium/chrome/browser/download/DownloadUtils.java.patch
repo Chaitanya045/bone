@@ -1,0 +1,13 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+index ffb4259820cd479462087bf9adbe67c4f77c7b40..5f78a5a26b65c5da6197bd5dc746284601cb91c8 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+@@ -179,6 +179,8 @@ public class DownloadUtils {
+                     new ChromeAsyncTabLauncher(
+                             /* incognito= */ OtrProfileId.isOffTheRecord(otrProfileId), activity);
+             delegate.launchNewTab(params, TabLaunchType.FROM_CHROME_UI, /* parent= */ tab);
++        } else if (org.chromium.bone.BoneDownloadsSheet.tryShow(activity, otrProfileId)) {
++            return true;
+         } else {
+             DownloadActivityLauncher.getInstance()
+                     .showDownloadActivity(activity, otrProfileId, showPrefetchedContent);

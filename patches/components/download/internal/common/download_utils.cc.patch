@@ -1,0 +1,21 @@
+diff --git a/components/download/internal/common/download_utils.cc b/components/download/internal/common/download_utils.cc
+index d44633b3def8ba711f0ec4896d6e8f88f8b5928d..f6770bb29fc0360a31e283ac870793dac1eba673 100644
+--- a/components/download/internal/common/download_utils.cc
++++ b/components/download/internal/common/download_utils.cc
+@@ -961,6 +961,16 @@ bool IsInterruptedDownloadAutoResumable(download::DownloadItem* download_item,
+              download::DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED ||
+          interrupt_reason ==
+              download::DOWNLOAD_INTERRUPT_REASON_NETWORK_DISCONNECTED ||
++         interrupt_reason ==
++             download::DOWNLOAD_INTERRUPT_REASON_NETWORK_SERVER_DOWN ||
++         interrupt_reason ==
++             download::DOWNLOAD_INTERRUPT_REASON_SERVER_FAILED ||
++         interrupt_reason ==
++             download::DOWNLOAD_INTERRUPT_REASON_SERVER_UNREACHABLE ||
++         interrupt_reason ==
++             download::DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH ||
++         interrupt_reason ==
++             download::DOWNLOAD_INTERRUPT_REASON_FILE_TRANSIENT_ERROR ||
+          interrupt_reason == download::DOWNLOAD_INTERRUPT_REASON_CRASH;
+ }
+ 

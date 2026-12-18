@@ -17,8 +17,6 @@ import org.chromium.chrome.R;
 import org.chromium.chrome.browser.ActivityTabProvider;
 import org.chromium.chrome.browser.app.ChromeActivity;
 import org.chromium.chrome.browser.compositor.layouts.LayoutManagerImpl;
-import org.chromium.chrome.browser.download.DownloadOpenSource;
-import org.chromium.chrome.browser.download.DownloadUtils;
 import org.chromium.chrome.browser.history.HistoryManagerUtils;
 import org.chromium.chrome.browser.incognito.IncognitoUtils;
 import org.chromium.chrome.browser.layouts.LayoutStateProvider.LayoutStateObserver;
@@ -93,6 +91,7 @@ public final class BoneBrowser {
     private @Nullable BoneMenu mActiveMenu;
     private @Nullable GestureListenerManager mScrollManager;
     private boolean mSwitcherStatusDark;
+    private int mLastPreviewTabId = Tab.INVALID_TAB_ID;
     private final Runnable mPinsListener = this::onPinsChanged;
     private final Runnable mAccentListener = this::onAccentChanged;
 
@@ -246,8 +245,11 @@ public final class BoneBrowser {
                         new BoneChromeView.Host() {
                             @Override
                             public String label() {
-                                Tab tab = currentTab();
+                                Tab tab = displayTab();
                                 if (tab == null) return "";
+                                if (tab != currentTab()) {
+                                    return labelForTab(tab);
+                                }
                                 if (tab.isLoading()) {
                                     String pending = displayHost(pendingOrVisibleUrl(tab));
                                     if (!pending.isEmpty()) return pending;
@@ -262,22 +264,22 @@ public final class BoneBrowser {
 
                             @Override
                             public boolean hasPage() {
-                                return currentTab() != null;
+                                return displayTab() != null;
                             }
 
                             @Override
                             public int security() {
-                                return pillSecurity(currentTab());
+                                return pillSecurity(displayTab());
                             }
 
                             @Override
                             public boolean isAdShieldActive() {
-                                return isCurrentSiteAdShieldActive();
+                                return isSiteAdShieldActive(displayTab());
                             }
 
                             @Override
                             public boolean isCurrentTabPinned() {
-                                return BonePinStore.isTabPinned(currentTab());
+                                return BonePinStore.isTabPinned(displayTab());
                             }
 
                             @Override
@@ -622,7 +624,7 @@ public final class BoneBrowser {
 
     private void syncDockTheme() {
         if (mChromeView == null) return;
-        Tab tab = currentTab();
+        Tab tab = displayTab();
         boolean incognito = tab != null && tab.isIncognitoBranded();
         boolean nightMode =
                 (mActivity.getResources().getConfiguration().uiMode
@@ -632,7 +634,7 @@ public final class BoneBrowser {
             mChromeView.setThemeColors(BoneDockView.PRIVATE_GLASS, true);
             return;
         }
-        int upstream = BoneBar.pillColor(mToolbar);
+        int upstream = tab == currentTab() ? BoneBar.pillColor(mToolbar) : Color.TRANSPARENT;
         // Only adopt upstream's colour when it is substantially opaque (e.g. a real page
         // theme-color); translucent tints like 0x1F000000 on empty states fall back to clean
         // light/dark frosted glass so icon contrast is always crisp.
@@ -645,8 +647,30 @@ public final class BoneBrowser {
     }
 
     private void onSwitcherProgress(float sw) {
+        int previewId = BoneSwitcherLayout.previewTabId(mLayouts);
+        if (previewId != mLastPreviewTabId) {
+            mLastPreviewTabId = previewId;
+            syncDockTheme();
+            updateChrome();
+        }
         if (mChromeView != null) mChromeView.setSwitcherProgress(sw);
         setSwitcherStatusBar(sw > 0.35f);
+    }
+
+    /**
+     * Resolves the tab whose metadata should be displayed in the bottom browsing dock: while the
+     * switcher is active or dragging a card into fullscreen, tracks the focused switcher card so
+     * the incoming tab's URL and theme appear on frame 0 instead of flashing the old tab's URL.
+     */
+    private @Nullable Tab displayTab() {
+        int previewId = BoneSwitcherLayout.previewTabId(mLayouts);
+        if (previewId != Tab.INVALID_TAB_ID && mActivity.areTabModelsInitialized()) {
+            Tab preview = mActivity.getTabModelSelector().getTabById(previewId);
+            if (preview != null && !preview.isDestroyed() && !preview.isClosing()) {
+                return preview;
+            }
+        }
+        return currentTab();
     }
 
     private void setSwitcherStatusBar(boolean dark) {
@@ -1321,12 +1345,7 @@ public final class BoneBrowser {
         menu.add(
                 "Downloads",
                 BoneMenu.ICON_DOWNLOADS,
-                () ->
-                        DownloadUtils.showDownloadManager(
-                                mActivity,
-                                liveTab,
-                                profile != null ? profile.getOtrProfileId() : null,
-                                DownloadOpenSource.MENU));
+                () -> BoneDownloadsSheet.show(mActivity, profile));
         menu.add(
                 "Settings",
                 BoneMenu.ICON_SETTINGS,

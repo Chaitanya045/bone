@@ -295,7 +295,6 @@ final class BoneMenu {
 
         int margin = dp(12);
         if (anchorRect != null && anchorRect.width() > 0 && anchorRect.height() > 0) {
-            cardLp.gravity = Gravity.BOTTOM | Gravity.START;
             int center = anchorRect.centerX();
             int left;
             if (center > screenW * 0.62f) {
@@ -307,8 +306,17 @@ final class BoneMenu {
             }
             left = Math.max(margin, Math.min(screenW - menuW - margin, left));
             cardLp.leftMargin = left;
-            int bottomFromScreen = Math.max(dp(24), screenH - anchorRect.top + dp(10));
-            cardLp.bottomMargin = Math.min(bottomFromScreen, Math.max(dp(24), screenH - dp(140)));
+            if (anchorRect.top < screenH * 0.45f) {
+                // Anchor sits in the upper half of the screen: open cleanly below it so the
+                // menu never clips under the status bar.
+                cardLp.gravity = Gravity.TOP | Gravity.START;
+                cardLp.topMargin = Math.max(dp(48), anchorRect.bottom + dp(8));
+            } else {
+                cardLp.gravity = Gravity.BOTTOM | Gravity.START;
+                int bottomFromScreen = Math.max(dp(24), screenH - anchorRect.top + dp(10));
+                cardLp.bottomMargin =
+                        Math.min(bottomFromScreen, Math.max(dp(24), screenH - dp(140)));
+            }
         } else {
             cardLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             cardLp.bottomMargin = dp(112);

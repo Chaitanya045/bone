@@ -175,6 +175,7 @@ public class BoneSwitcherLayout extends Layout {
     private int mBarMode = MODE_NONE;
     private boolean mEntryPending;
     private boolean mBarFromPage;
+    private boolean mBarCloseLocked;
     private boolean mBarLongCloseArmed;
     private @Nullable Card mBarLongCloseCard;
     private boolean mDirectCloseReturnToPage;
@@ -318,6 +319,27 @@ public class BoneSwitcherLayout extends Layout {
         } else {
             sProgressListeners.put(manager, listener);
         }
+    }
+
+    /**
+     * Returns the tab ID of the card currently focused (or opening) in the switcher so the bottom
+     * browsing dock displays the incoming tab's URL, pin state, and theme immediately as a card is
+     * dragged down into fullscreen — never flashing the previous tab's URL first.
+     */
+    static int previewTabId(LayoutManagerImpl manager) {
+        WeakReference<BoneSwitcherLayout> ref = sByManager.get(manager);
+        BoneSwitcherLayout layout = ref != null ? ref.get() : null;
+        if (layout == null
+                || !layout.isActive()
+                || layout.mBucket == BUCKET_CLOSED
+                || layout.mCards.isEmpty()) {
+            return Tab.INVALID_TAB_ID;
+        }
+        if (layout.mOpenTabId != Tab.INVALID_TAB_ID) {
+            return layout.mOpenTabId;
+        }
+        int idx = Math.max(0, Math.min(layout.mCards.size() - 1, Math.round(layout.mPos.x)));
+        return layout.mCards.get(idx).tabId;
     }
 
     static void closeToCenteredCard(LayoutManagerImpl manager) {
@@ -1426,6 +1448,7 @@ public class BoneSwitcherLayout extends Layout {
             if (!canEnterSwitcher()) return;
             mBarMode = MODE_SW;
             mBarFromPage = true;
+            mBarCloseLocked = false;
             mBarLongCloseArmed = false;
             mBarLongCloseCard = null;
             mDirectCloseReturnToPage = false;
@@ -1439,6 +1462,7 @@ public class BoneSwitcherLayout extends Layout {
             return;
         }
         mBarFromPage = false;
+        mBarCloseLocked = false;
         mBarLongCloseArmed = false;
         mBarLongCloseCard = null;
         if (horizontal && mBucket != BUCKET_CLOSED) {
@@ -1465,29 +1489,49 @@ public class BoneSwitcherLayout extends Layout {
             mSw.set(clamp(mBarS0 + travel / SWITCH_TRAVEL, -0.06f, 1.04f));
             if (mBarFromPage) {
                 mBarLastTx = tx;
-                // 2D 1:1 horizontal follow while lifting from the bottom bar (iOS fluid arc):
-                // swiping up + sideways scrubs into the adjacent tab in one continuous motion.
-                if (!mCards.isEmpty()) {
-                    dragTabs(mBarP0, tx);
-                }
-                float followScale = 0.20f * (1f - 0.55f * clamp(mSw.x, 0f, 1f));
-                mBarFollowX.set(clamp(tx * followScale, -90f * mDpToPx, 90f * mDpToPx));
-            }
-            if (mBarFromPage
-                    && Math.abs(tx) < 38f * mDpToPx
-                    && !mCards.isEmpty()
-                    && indexOfTab(mLiveTabId) >= 0) {
-                Card card = mBarLongCloseCard;
-                if (card == null || !mCards.contains(card)) {
-                    int idx = indexOfTab(mLiveTabId);
-                    card = mCards.get(idx);
-                    mBarLongCloseCard = card;
-                }
-                boolean pinned = isCardPinned(card);
                 float excess = travel - (SWITCH_TRAVEL + LONG_CLOSE_DEADZONE);
-                if (excess > 0f && !pinned) {
-                    float lift = -excess * 0.9f;
-                    card.lift.set(lift);
+
+                // Resolve the originating card if it is still open and unpinned.
+                Card liveCard = null;
+                boolean canCloseLive = false;
+                if (!mCards.isEmpty() && indexOfTab(mLiveTabId) >= 0) {
+                    liveCard = mBarLongCloseCard;
+                    if (liveCard == null || !mCards.contains(liveCard)) {
+                        liveCard = mCards.get(indexOfTab(mLiveTabId));
+                        mBarLongCloseCard = liveCard;
+                    }
+                    canCloseLive = !isCardPinned(liveCard);
+                }
+
+                // Latch vertical close rail once the finger lifts past the switcher into the close
+                // corridor without having already scrubbed sideways to another tab. Once latched,
+                // horizontal thumb drift NEVER snaps or teleports the card back down; the user
+                // disarms naturally by pulling straight back down below the close threshold.
+                if (!mBarCloseLocked
+                        && canCloseLive
+                        && excess > 0f
+                        && Math.abs(tx) < 56f * mDpToPx
+                        && Math.abs(mPos.x - mBarP0) < 0.35f) {
+                    mBarCloseLocked = true;
+                    mPos.to(Math.round(mBarP0));
+                } else if (mBarCloseLocked && excess <= -0.10f) {
+                    mBarCloseLocked = false;
+                    if (liveCard != null && (liveCard.lift.x != 0f || liveCard.lift.t != 0f)) {
+                        liveCard.lift.to(0f);
+                    }
+                    if (mBarLongCloseArmed) {
+                        mBarLongCloseArmed = false;
+                        BoneHaptics.disarmed(hapticView());
+                    }
+                }
+
+                if (mBarCloseLocked && canCloseLive && liveCard != null) {
+                    // Keep the closing card centered on a calm vertical rail with only gentle
+                    // damped lateral follow so thumb drift never causes horizontal jumps.
+                    mPos.to(Math.round(mBarP0));
+                    mBarFollowX.set(clamp(tx * 0.08f, -24f * mDpToPx, 24f * mDpToPx));
+                    float lift = Math.min(0f, -excess * 0.9f);
+                    liveCard.lift.set(lift);
                     float screenH = getHeight() * mDpToPx;
                     boolean inTopZone =
                             screenH > 0f && e.getRawY() <= screenH * LONG_CLOSE_TOP_FRAC;
@@ -1498,22 +1542,26 @@ public class BoneSwitcherLayout extends Layout {
                         else BoneHaptics.disarmed(hapticView());
                     }
                 } else {
-                    if (card.lift.x != 0f || card.lift.t != 0f) card.lift.set(0f);
+                    // Normal switcher lift + fluid up-then-sideways scrub. Apply a small 16dp
+                    // horizontal deadzone so natural thumb curve on a straight-up lift never
+                    // wobbles the card sideways.
+                    float deadzone = 16f * mDpToPx;
+                    float effTx =
+                            Math.abs(tx) <= deadzone
+                                    ? 0f
+                                    : (tx > 0f ? tx - deadzone : tx + deadzone);
+                    if (!mCards.isEmpty()) {
+                        dragTabs(mBarP0, effTx);
+                    }
+                    float followScale = 0.18f * (1f - 0.55f * clamp(mSw.x, 0f, 1f));
+                    mBarFollowX.set(clamp(effTx * followScale, -84f * mDpToPx, 84f * mDpToPx));
+                    if (liveCard != null && (liveCard.lift.x != 0f || liveCard.lift.t != 0f)) {
+                        liveCard.lift.to(0f);
+                    }
                     if (mBarLongCloseArmed) {
                         mBarLongCloseArmed = false;
                         BoneHaptics.disarmed(hapticView());
                     }
-                }
-            } else if (mBarLongCloseCard != null || mBarLongCloseArmed) {
-                // Finger curved outside the vertical long-close corridor: immediately disarm and
-                // relax the card lift so releasing can never accidentally close the tab.
-                if (mBarLongCloseCard != null
-                        && (mBarLongCloseCard.lift.x != 0f || mBarLongCloseCard.lift.t != 0f)) {
-                    mBarLongCloseCard.lift.to(0f);
-                }
-                if (mBarLongCloseArmed) {
-                    mBarLongCloseArmed = false;
-                    BoneHaptics.disarmed(hapticView());
                 }
             }
         }
@@ -1538,11 +1586,13 @@ public class BoneSwitcherLayout extends Layout {
         }
         int mode = mBarMode;
         boolean wasFromPage = mBarFromPage;
+        boolean wasCloseLocked = mBarCloseLocked;
         float lastTx = mBarLastTx;
         boolean longCloseArmed = mBarLongCloseArmed;
         Card longCloseCard = mBarLongCloseCard;
         mBarMode = MODE_NONE;
         mBarFromPage = false;
+        mBarCloseLocked = false;
         mBarLastTx = 0f;
         mBarLongCloseArmed = false;
         mBarLongCloseCard = null;
@@ -1564,7 +1614,7 @@ public class BoneSwitcherLayout extends Layout {
                 if (longCloseCard != null && !longCloseCard.closing) {
                     longCloseCard.lift.to(0f);
                 }
-                if (wasFromPage && !mCards.isEmpty()) {
+                if (wasFromPage && !wasCloseLocked && !mCards.isEmpty()) {
                     int n = mCards.size();
                     int startIdx = Math.max(0, Math.min(n - 1, Math.round(mBarP0)));
                     float pv = clamp(-vx / dragPitch(), -8f, 8f);
@@ -2701,8 +2751,8 @@ public class BoneSwitcherLayout extends Layout {
         }
 
         float dp = mDpToPx;
-        // Smooth in-place cross-morph with the browsing dock (zero vertical dip/bounce).
-        float uiAlpha = clamp((f.s - 0.14f) / 0.42f, 0f, 1f);
+        // Clean non-overlapping handoff with BoneChromeView.mDock (dock fades in below sw = 0.44).
+        float uiAlpha = clamp((f.s - 0.44f) / 0.34f, 0f, 1f);
 
         // Update bottom stack insets dynamically (exact same position as BoneChromeView.mDock).
         if (mBottomStack != null

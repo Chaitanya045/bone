@@ -4,11 +4,13 @@
 
 package org.chromium.bone;
 
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -33,6 +35,7 @@ import org.chromium.chrome.browser.layouts.LayoutType;
 import org.chromium.chrome.browser.omnibox.OmniboxStub;
 import org.chromium.chrome.browser.omnibox.UrlFocusChangeListener;
 import org.chromium.chrome.browser.omnibox.suggestions.OmniboxSuggestionsContainer;
+import org.chromium.chrome.browser.omnibox.suggestions.base.BaseSuggestionView;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.toolbar.ToolbarManager;
 import org.chromium.chrome.browser.toolbar.top.ToolbarPhone;
@@ -82,8 +85,10 @@ final class BoneSearchController {
     private @Nullable WindowInsetsAnimationCompat mActiveAnim;
     private @Nullable View mSuggestions;
     private @Nullable View mWiredSuggestions;
+    private @Nullable RecyclerView mStyledSuggestionsList;
     private @Nullable View mSearchBackdrop;
     private boolean mSearchBackdropActive;
+    private static final int TAG_BONE_SUGGESTION_THEME = 0x5B04E001;
     private boolean mToolbarOutlineInstalled;
     private boolean mOpenedAsNewTab;
     private long mLastSuggestionsScanMs;
@@ -165,16 +170,10 @@ final class BoneSearchController {
                         }
                         styleSearchPill();
                         mToolbar.postDelayed(mFallbackOpen, ANIM_WATCHDOG_MS);
-                    } else if (!BoneSuggestions.isKeyboardHiddenByScroll()
-                            && !isInRotationGrace()) {
-                        // Dismissing back to the page: if the suggestions overlay is visible, drop
-                        // the backdrop underneath so only one opaque layer fades out (no double
-                        // alpha darkening).
-                        View suggestions = suggestionsView();
-                        if (suggestions != null && suggestions.getVisibility() == View.VISIBLE) {
-                            hideSearchBackdropImmediate();
-                        }
                     }
+                    // Note: when dismissing (!mAnimatingShow), do NOT immediately kill
+                    // mSearchBackdrop here — onProgress() fades backdrop, suggestions, and
+                    // toolbar together smoothly, and onOmniboxFocusChanged(false) cleans up.
                 }
 
                 @Override
@@ -336,6 +335,7 @@ final class BoneSearchController {
                 bg.setColor(Color.TRANSPARENT);
             }
             enforceSearchPillInsets();
+            styleVisibleSuggestionCards();
         }
         return true;
     }
@@ -815,7 +815,7 @@ final class BoneSearchController {
         }
     }
 
-    /** Calm translucent dimmed scrim so the live webpage remains softly visible behind search. */
+    /** Rich translucent dimmed veil so suggestions stand out clearly over any webpage. */
     private int searchBackdropColor() {
         boolean incognito =
                 mActivity.areTabModelsInitialized()
@@ -824,8 +824,8 @@ final class BoneSearchController {
                 (mActivity.getResources().getConfiguration().uiMode
                                 & Configuration.UI_MODE_NIGHT_MASK)
                         == Configuration.UI_MODE_NIGHT_YES;
-        if (incognito) return 0x99120C1F;
-        return nightMode ? 0x8A08080C : 0x6E0A0A0F;
+        if (incognito) return 0xE2120B20;
+        return nightMode ? 0xDC08080D : 0xC40A0A10;
     }
 
     /**
@@ -845,8 +845,8 @@ final class BoneSearchController {
         boolean darkPill = incognito || nightMode;
         int fill =
                 incognito
-                        ? 0xF0221933
-                        : (darkPill ? 0xEE1B1B22 : 0xF5F5F5F8);
+                        ? 0xFF231A35
+                        : (darkPill ? 0xFF1C1C25 : 0xFFF5F5F8);
 
         mControls.setBackgroundColor(Color.TRANSPARENT);
         View toolbarContainer = mControls.findViewById(R.id.toolbar_container);
@@ -922,6 +922,11 @@ final class BoneSearchController {
 
     private void clearSuggestionsBackground(View suggestions) {
         suggestions.setBackgroundColor(Color.TRANSPARENT);
+        if (mState != STATE_CLOSED) {
+            // Re-verify backdrop placement once AsyncViewStub inflates OmniboxSuggestionsContainer
+            // so the dimmed veil always sits directly beneath suggestions and above the webpage.
+            showSearchBackdrop();
+        }
         RecyclerView rv = null;
         if (suggestions instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
@@ -932,6 +937,21 @@ final class BoneSearchController {
                 }
             }
         }
+        if (rv != null && mStyledSuggestionsList != rv) {
+            mStyledSuggestionsList = rv;
+            rv.addOnChildAttachStateChangeListener(
+                    new RecyclerView.OnChildAttachStateChangeListener() {
+                        @Override
+                        public void onChildViewAttachedToWindow(View view) {
+                            styleSuggestionCard(view);
+                            view.post(() -> styleSuggestionCard(view));
+                        }
+
+                        @Override
+                        public void onChildViewDetachedFromWindow(View view) {}
+                    });
+        }
+        styleVisibleSuggestionCards();
         if (mWiredSuggestions != suggestions) {
             mWiredSuggestions = suggestions;
             float slop = ViewConfiguration.get(mActivity).getScaledTouchSlop();
@@ -1009,6 +1029,119 @@ final class BoneSearchController {
                                 return false;
                             }
                         });
+            }
+        }
+    }
+
+    /**
+     * Harmonizes visible omnibox suggestion cards with Bone's obsidian/alabaster theme: replaces
+     * Chromium's near-black dark-mode rectangles and sharp square middle-row corners with calm
+     * 16dp rounded cards aligned to the 12dp search pill below, removes black icon boxes, and
+     * balances left/right inner spacing for icons and URL text.
+     */
+    private void styleVisibleSuggestionCards() {
+        RecyclerView rv = mStyledSuggestionsList;
+        if (rv == null || !rv.isAttachedToWindow()) return;
+        for (int i = 0; i < rv.getChildCount(); i++) {
+            styleSuggestionCard(rv.getChildAt(i));
+        }
+    }
+
+    private void styleSuggestionCard(View child) {
+        boolean isSuggestion = child instanceof BaseSuggestionView;
+        boolean isCarousel = child instanceof RecyclerView;
+        if (!isSuggestion && !isCarousel) return;
+
+        float dp = mActivity.getResources().getDisplayMetrics().density;
+        boolean incognito =
+                mActivity.areTabModelsInitialized()
+                        && mActivity.getTabModelSelector().isIncognitoSelected();
+        boolean nightMode =
+                (mActivity.getResources().getConfiguration().uiMode
+                                & Configuration.UI_MODE_NIGHT_MASK)
+                        == Configuration.UI_MODE_NIGHT_YES;
+        int themeKey = (incognito ? 2 : (nightMode ? 1 : 0));
+
+        // 1. Align outer horizontal margins exactly with the 12dp-inset search pill below and
+        // give every suggestion a crisp vertical breathing gap so rows never merge into black
+        // square blocks.
+        int sideMargin = Math.round(12f * dp);
+        int vertMargin = Math.round(3f * dp);
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        if (lp instanceof ViewGroup.MarginLayoutParams mlp) {
+            if (mlp.leftMargin != sideMargin
+                    || mlp.rightMargin != sideMargin
+                    || mlp.topMargin != vertMargin
+                    || mlp.bottomMargin != vertMargin) {
+                mlp.setMargins(sideMargin, vertMargin, sideMargin, vertMargin);
+                child.setLayoutParams(mlp);
+            }
+        }
+
+        // 2. Balance left/right inner spacing inside suggestion rows so the leading icon aligns
+        // cleanly with the search pill's icon and the right edge has symmetric padding.
+        if (isSuggestion) {
+            int wantStart = Math.round(6f * dp);
+            int wantEnd = Math.round(14f * dp);
+            if (child.getPaddingStart() != wantStart || child.getPaddingEnd() != wantEnd) {
+                child.setPaddingRelative(
+                        wantStart, child.getPaddingTop(), wantEnd, child.getPaddingBottom());
+            }
+            if (child instanceof BaseSuggestionView<?> bsv) {
+                // Ensure favicons / site icons never sit on an opaque black square background.
+                if (bsv.decorationIcon.getBackground() != null) {
+                    bsv.decorationIcon.setBackground(null);
+                }
+            }
+        } else if (isCarousel) {
+            styleCarouselTiles((RecyclerView) child, nightMode || incognito, dp);
+        }
+
+        // 3. Replace Chromium's near-black dark-mode card background with Bone's calm rounded
+        // card surface + subtle hairline stroke + ripple (re-applied if BaseSuggestionViewBinder
+        // replaced the background drawable or if theme changed).
+        Object tagged = child.getTag(TAG_BONE_SUGGESTION_THEME);
+        boolean bgMatches =
+                tagged instanceof Integer t
+                        && t == themeKey
+                        && child.getBackground() instanceof RippleDrawable;
+        if (!bgMatches) {
+            int fill =
+                    incognito
+                            ? 0xFF231A35
+                            : (nightMode ? 0xFF1C1C25 : 0xFFFFFFFF);
+            int stroke =
+                    incognito
+                            ? 0x26C4A7FF
+                            : (nightMode ? 0x1AFFFFFF : 0x14000000);
+            int ripple =
+                    (nightMode || incognito) ? 0x24FFFFFF : 0x14000000;
+
+            GradientDrawable card = new GradientDrawable();
+            card.setCornerRadius(16f * dp);
+            card.setColor(fill);
+            card.setStroke(Math.max(1, Math.round(dp)), stroke);
+
+            GradientDrawable mask = new GradientDrawable();
+            mask.setCornerRadius(16f * dp);
+            mask.setColor(Color.WHITE);
+
+            child.setClipToOutline(false);
+            child.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), card, mask));
+            child.setTag(TAG_BONE_SUGGESTION_THEME, themeKey);
+        }
+    }
+
+    private static void styleCarouselTiles(RecyclerView carousel, boolean dark, float dp) {
+        int tileFill = dark ? 0x1AFFFFFF : 0x0C000000;
+        for (int i = 0; i < carousel.getChildCount(); i++) {
+            View tile = carousel.getChildAt(i);
+            View iconBg = tile.findViewById(R.id.tile_view_icon_background);
+            if (iconBg != null && !(iconBg.getBackground() instanceof GradientDrawable)) {
+                GradientDrawable soft = new GradientDrawable();
+                soft.setCornerRadius(14f * dp);
+                soft.setColor(tileFill);
+                iconBg.setBackground(soft);
             }
         }
     }

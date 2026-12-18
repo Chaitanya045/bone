@@ -1,0 +1,22 @@
+diff --git a/components/download/public/common/android/auto_resumption_handler.cc b/components/download/public/common/android/auto_resumption_handler.cc
+index 244a11e415c620f12f765fdcc66bfecd7f59c33b..d710823e8484a3db3f0ca837379f69c1ca0857ff 100644
+--- a/components/download/public/common/android/auto_resumption_handler.cc
++++ b/components/download/public/common/android/auto_resumption_handler.cc
+@@ -31,7 +31,7 @@ static download::AutoResumptionHandler* g_auto_resumption_handler = nullptr;
+ 
+ // The delay to wait for after a chrome restart before resuming all pending
+ // downloads so that tab loading doesn't get impacted.
+-const base::TimeDelta kAutoResumeStartupDelay = base::Seconds(10);
++const base::TimeDelta kAutoResumeStartupDelay = base::Seconds(2);
+ 
+ // The interval at which various download updates are grouped together for
+ // computing the params for the task scheduler.
+@@ -43,7 +43,7 @@ const base::TimeDelta kDownloadImmediateRetryDelay = base::Seconds(1);
+ 
+ // Any downloads started before this interval will be ignored. User scheduled
+ // download will not be affected.
+-const base::TimeDelta kAutoResumptionExpireInterval = base::Days(7);
++const base::TimeDelta kAutoResumptionExpireInterval = base::Days(14);
+ 
+ const download::DownloadTaskType kUnmeteredDownloadsTaskType =
+     download::DownloadTaskType::DOWNLOAD_AUTO_RESUMPTION_UNMETERED_TASK;

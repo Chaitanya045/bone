@@ -14,6 +14,7 @@ bone_chrome_java_sources = [
   "//bone/android/java/src/org/chromium/bone/BoneContextMenu.java",
   "//bone/android/java/src/org/chromium/bone/BoneControlCenter.java",
   "//bone/android/java/src/org/chromium/bone/BoneDockView.java",
+  "//bone/android/java/src/org/chromium/bone/BoneDownloadsSheet.java",
   "//bone/android/java/src/org/chromium/bone/BoneEmptyTabPage.java",
   "//bone/android/java/src/org/chromium/bone/BoneHaptics.java",
   "//bone/android/java/src/org/chromium/bone/BoneMenu.java",

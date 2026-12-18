@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/download/android/download_utils.cc b/chrome/browser/download/android/download_utils.cc
+index 63b7cc9c43b75f7e48fe0c8659678ac2255b1c40..4d79f8747e9d874e1d73b32abc7204e5c20ed3aa 100644
+--- a/chrome/browser/download/android/download_utils.cc
++++ b/chrome/browser/download/android/download_utils.cc
+@@ -28,7 +28,7 @@
+ namespace {
+ // If received bytes is more than the size limit and resumption will restart
+ // from the beginning, throttle it.
+-constexpr int kDefaultAutoResumptionSizeLimit = 10 * 1024 * 1024;  // 10 MB
++constexpr int kDefaultAutoResumptionSizeLimit = 256 * 1024 * 1024;  // 256 MB
+ }  // namespace
+ 
+ static int32_t JNI_DownloadUtils_GetResumeMode(
