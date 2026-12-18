@@ -226,7 +226,7 @@ final class BoneChromeView extends FrameLayout {
                         LayoutParams.WRAP_CONTENT,
                         Math.round(46 * mDp),
                         Gravity.BOTTOM | Gravity.END);
-        qrLp.rightMargin = side;
+        qrLp.setMarginEnd(side);
         qrLp.bottomMargin = Math.round(78 * mDp);
         addView(mQrBubble, qrLp);
 
@@ -376,9 +376,16 @@ final class BoneChromeView extends FrameLayout {
 
             @Override
             public void onSwipeStarted(@ScrollDirection int direction, MotionEvent e) {
+                if (direction == ScrollDirection.UP) {
+                    clearTabSwipe();
+                } else if (mTabSwipeAnimating) {
+                    clearTabSwipe();
+                }
                 boolean startTabSwipe =
                         (direction == ScrollDirection.LEFT || direction == ScrollDirection.RIGHT)
-                                && mLayouts.getActiveLayoutType() == LayoutType.BROWSING
+                                && (mLayouts.getActiveLayoutType() == LayoutType.BROWSING
+                                        || mLayouts.getActiveLayoutType()
+                                                == LayoutType.TOOLBAR_SWIPE)
                                 && mSwitcherProgress <= 0.01f;
                 upstream.onSwipeStarted(direction, e);
                 if (startTabSwipe) {
@@ -522,12 +529,18 @@ final class BoneChromeView extends FrameLayout {
     }
 
     void clearManualHide() {
-        if (mManuallyHidden || mHideDragProgress >= 0f) {
+        boolean changed = mManuallyHidden || mHideDragProgress >= 0f || mScrollCollapse != 0f;
+        if (changed) {
             mManuallyHidden = false;
             mHideDragProgress = -1f;
             mScrollCollapse = 0f;
             update();
         }
+    }
+
+    /** Cancels any pending dock/plus drag tracking (e.g. when a long-press menu opens). */
+    void onDockLongPressTriggered() {
+        cancelTracking();
     }
 
     void setManuallyHidden(boolean hidden) {
@@ -644,7 +657,7 @@ final class BoneChromeView extends FrameLayout {
         }
         if (mQrBubble.getLayoutParams() instanceof FrameLayout.LayoutParams qlp) {
             qlp.bottomMargin = bottom + Math.round((BoneBar.PILL_DP + 14f) * mDp);
-            qlp.rightMargin = right;
+            qlp.setMarginEnd(LocalizationUtils.isLayoutRtl() ? left : right);
             if (isInLayout()) post(() -> mQrBubble.setLayoutParams(qlp));
             else mQrBubble.setLayoutParams(qlp);
         }
@@ -696,7 +709,7 @@ final class BoneChromeView extends FrameLayout {
         float swFade = Math.max(0f, 1f - mSwitcherProgress * 2.2f);
         float alpha =
                 show
-                        ? Math.max(0f, 1f - 2.0f * hide)
+                        ? Math.max(0f, 1f - 1.25f * hide)
                                 * Math.max(0f, 1f - 1.35f * collapse)
                                 * swFade
                         : 0f;
@@ -720,11 +733,13 @@ final class BoneChromeView extends FrameLayout {
             mQrBubble.setTranslationY(ty);
             mQrBubble.setScaleX(sc);
             mQrBubble.setScaleY(sc);
-            int armedBg = BoneAccent.armedBubbleFill(getContext());
-            int armedInk = BoneAccent.armedBubbleInk(getContext());
+            boolean incognito = mDock.isIncognito();
+            int armedBg = BoneAccent.armedBubbleFill(getContext(), incognito);
+            int armedInk = BoneAccent.armedBubbleInk(getContext(), incognito);
+            int armedStroke = BoneAccent.armedBubbleStroke(getContext(), incognito);
             mQrBubbleBg.setColor(mQrArmed ? armedBg : 0xEB1A1A22);
             mQrBubbleBg.setStroke(
-                    Math.max(1, Math.round(0.85f * mDp)), mQrArmed ? 0x55FFFFFF : 0x2EFFFFFF);
+                    Math.max(1, Math.round(0.85f * mDp)), mQrArmed ? armedStroke : 0x2EFFFFFF);
             mQrBubbleLabel.setTextColor(mQrArmed ? armedInk : 0xFFF5F5F8);
             mQrBubbleIcon.setColor(mQrArmed ? armedInk : 0xFFF5F5F8);
             mQrBubble.invalidate();
@@ -875,6 +890,7 @@ final class BoneChromeView extends FrameLayout {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 // Zero-delay swipe up on "+" -> Scan QR action bubble!
                 if (wasPlus && dy < 0 && -dy >= Math.abs(dx) * 0.9f) {
+                    clearTabSwipe();
                     mTouchMode = TOUCH_PLUS_QR;
                     mQrArmed = false;
                     mQrPop.set(0.18f);
@@ -883,6 +899,7 @@ final class BoneChromeView extends FrameLayout {
                     return true;
                 }
                 if (canManualHideNow() && dy > 0 && dy >= Math.abs(dx) * 1.15f) {
+                    clearTabSwipe();
                     mTouchMode = TOUCH_HIDE_DRAG;
                     mHideArmedHaptic = false;
                     updateHideDrag(event.getY());
@@ -926,34 +943,54 @@ final class BoneChromeView extends FrameLayout {
             }
             return false;
         }
-        if (mTouchMode == TOUCH_DOCK_PASSIVE && mTrackingPlusDown && action == MotionEvent.ACTION_MOVE) {
-            updateDragVelocity(event.getY(), event.getEventTime());
-            float dx = event.getX() - mDragDownX;
-            float dy = event.getY() - mDragDownY;
-            if (dx * dx + dy * dy > mTouchSlop * mTouchSlop) {
-                mTrackingPlusDown = false;
-                if (dy < 0 && -dy >= Math.abs(dx) * 0.9f) {
-                    mTouchMode = TOUCH_PLUS_QR;
-                    mQrArmed = false;
-                    mQrPop.set(0.18f);
-                    BoneHaptics.tick(this);
-                    updateQrDrag(event.getX(), event.getY());
-                    return true;
+        if (mTouchMode == TOUCH_DOCK_PASSIVE && mTrackingPlusDown) {
+            if (action == MotionEvent.ACTION_MOVE) {
+                updateDragVelocity(event.getY(), event.getEventTime());
+                float dx = event.getX() - mDragDownX;
+                float dy = event.getY() - mDragDownY;
+                if (dx * dx + dy * dy > mTouchSlop * mTouchSlop) {
+                    mTrackingPlusDown = false;
+                    if (dy < 0 && -dy >= Math.abs(dx) * 0.9f) {
+                        clearTabSwipe();
+                        mTouchMode = TOUCH_PLUS_QR;
+                        mQrArmed = false;
+                        mQrPop.set(0.18f);
+                        BoneHaptics.tick(this);
+                        updateQrDrag(event.getX(), event.getY());
+                        return true;
+                    }
+                    if (canManualHideNow() && dy > 0 && dy >= Math.abs(dx) * 1.15f) {
+                        clearTabSwipe();
+                        mTouchMode = TOUCH_HIDE_DRAG;
+                        mHideArmedHaptic = false;
+                        updateHideDrag(event.getY());
+                        return true;
+                    }
+                    mTouchMode = TOUCH_DOCK_SWIPE;
+                    if (mDownCopy != null && mDockGestures != null) {
+                        mDockGestures.onTouchEvent(mDownCopy);
+                        mDockGestures.onTouchEvent(event);
+                    }
                 }
-                if (mDownCopy != null && mDockGestures != null) {
-                    mDockGestures.onTouchEvent(mDownCopy);
-                }
+                return true;
             }
-            return true;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                cancelTracking();
+                return true;
+            }
         }
         if (mTouchMode == TOUCH_PLUS_QR) {
             if (action == MotionEvent.ACTION_MOVE) {
                 updateDragVelocity(event.getY(), event.getEventTime());
                 updateQrDrag(event.getX(), event.getY());
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                boolean recentFlick =
+                        event.getEventTime() - mDragLastTime <= 80
+                                && mDragVelocityY < -360f * mDp
+                                && isInQrHorizontalZone(event.getX());
                 boolean launch =
                         action == MotionEvent.ACTION_UP
-                                && (mQrArmed || (mQrPop.x > 0.65f && mDragVelocityY < -360f * mDp));
+                                && (mQrArmed || (mQrPop.x > 0.65f && recentFlick));
                 mQrArmed = false;
                 mQrPop.to(0f);
                 scheduleFrame();
@@ -970,7 +1007,7 @@ final class BoneChromeView extends FrameLayout {
                 updateDragVelocity(event.getY(), event.getEventTime());
                 updateHideDrag(event.getY());
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                finishHideDrag(action == MotionEvent.ACTION_UP);
+                finishHideDrag(action == MotionEvent.ACTION_UP, event.getEventTime());
                 cancelTracking();
             }
             return true;
@@ -1000,11 +1037,17 @@ final class BoneChromeView extends FrameLayout {
         return false;
     }
 
+    private boolean isInQrHorizontalZone(float x) {
+        return LocalizationUtils.isLayoutRtl()
+                ? x <= 190f * mDp
+                : x >= getWidth() - 190f * mDp;
+    }
+
     private void updateQrDrag(float x, float y) {
         float upPx = mDragDownY - y;
         float progress = Math.max(0f, Math.min(1.15f, 0.18f + upPx / (58f * mDp)));
         mQrPop.set(progress);
-        boolean armed = upPx >= QR_POP_ARM_DP * mDp && x >= getWidth() - 190f * mDp;
+        boolean armed = upPx >= QR_POP_ARM_DP * mDp && isInQrHorizontalZone(x);
         if (armed != mQrArmed) {
             mQrArmed = armed;
             if (armed) BoneHaptics.armed(this);
@@ -1053,12 +1096,11 @@ final class BoneChromeView extends FrameLayout {
         applyDockState();
     }
 
-    private void finishHideDrag(boolean allowCommit) {
+    private void finishHideDrag(boolean allowCommit, long eventTime) {
         float progress = Math.max(0f, mHideDragProgress);
-        boolean commit =
-                allowCommit
-                        && (progress >= HIDE_COMMIT_FRACTION
-                                || mDragVelocityY >= FLING_DP_PER_SEC * mDp);
+        boolean recentFlick =
+                eventTime - mDragLastTime <= 80 && mDragVelocityY >= FLING_DP_PER_SEC * mDp;
+        boolean commit = allowCommit && (progress >= HIDE_COMMIT_FRACTION || recentFlick);
         if (commit && !mHideArmedHaptic) BoneHaptics.tick(this);
         mHideArmedHaptic = false;
         mHideDragProgress = -1f;
@@ -1400,10 +1442,11 @@ final class BoneChromeView extends FrameLayout {
 
         private void resolveReveal(boolean allowCommit) {
             mResolved = true;
+            boolean recentFlick =
+                    SystemClock.uptimeMillis() - mLastTime <= 100
+                            && mVelocityY <= -FLING_DP_PER_SEC * mDp;
             boolean commit =
-                    allowCommit
-                            && (mLastDrag >= REVEAL_COMMIT_FRACTION
-                                    || mVelocityY <= -FLING_DP_PER_SEC * mDp);
+                    allowCommit && (mLastDrag >= REVEAL_COMMIT_FRACTION || recentFlick);
             if (commit && !mArmedHaptic) BoneHaptics.tick(BoneChromeView.this);
             mArmedHaptic = false;
             onMultiFingerRevealEnd(commit);

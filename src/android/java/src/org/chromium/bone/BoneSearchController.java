@@ -91,6 +91,7 @@ final class BoneSearchController {
     private int mLastChromeWidth;
     private int mLastChromeHeight;
     private long mSuppressDismissUntilMs;
+    private long mOpenRequestedAtMs;
     private @Nullable LayoutStateObserver mPendingSearch;
     private @Nullable UrlFocusChangeListener mFocusListener;
     private @Nullable OmniboxStub mOmnibox;
@@ -143,7 +144,10 @@ final class BoneSearchController {
                     // Determine direction from pre-animation IME inset (captured in onPrepare)
                     // rather than rootWindowInsets.isVisible() which OEMs/consumers may mutate
                     // inconsistently during onStart().
-                    mAnimatingShow = mStartImeBottom <= navBarBottom() || mState == STATE_OPENING;
+                    mAnimatingShow =
+                            mStartImeBottom <= navBarBottom()
+                                    || mState == STATE_OPENING
+                                    || isInOpenGrace();
                     if (mAnimatingShow) {
                         mSawKeyboard = true;
                         BoneSuggestions.clearKeyboardHiddenByScroll();
@@ -162,7 +166,8 @@ final class BoneSearchController {
                         }
                         styleSearchPill();
                         mToolbar.postDelayed(mFallbackOpen, ANIM_WATCHDOG_MS);
-                    } else if (!BoneSuggestions.isKeyboardHiddenByScroll()) {
+                    } else if (!BoneSuggestions.isKeyboardHiddenByScroll()
+                            && !isInRotationGrace()) {
                         // Dismissing back to the page: if the suggestions overlay is visible, drop
                         // the backdrop underneath so only one opaque layer fades out (no double
                         // alpha darkening).
@@ -200,7 +205,10 @@ final class BoneSearchController {
                         mToolbar.setAlpha(1f);
                         mChromeView.setSearchProgressImmediate(1f);
                     } else {
-                        boolean dismissing = !BoneSuggestions.isKeyboardHiddenByScroll();
+                        boolean dismissing =
+                                !BoneSuggestions.isKeyboardHiddenByScroll()
+                                        && !isInRotationGrace()
+                                        && !isInOpenGrace();
                         if (suggestions != null) {
                             suggestions.setTranslationY(0f);
                             suggestions.setAlpha(
@@ -249,13 +257,16 @@ final class BoneSearchController {
                         if (mSawKeyboard
                                 && mChromeView.hasWindowFocus()
                                 && !isInRotationGrace()
+                                && !isInOpenGrace()
                                 && !BoneSuggestions.isKeyboardHiddenByScroll()) {
                             // Dismiss immediately at the end of an animated hide so there is no
                             // 140ms dead-touch window where invisible suggestions swallow taps.
                             mToolbar.removeCallbacks(mDismissAfterHide);
                             dismissSearch();
                         } else {
-                            // User scrolled suggestions to hide keyboard or rotated screen: stay crisp.
+                            // User scrolled suggestions to hide keyboard, rotated screen, or
+                            // rapidly reopened search: stay crisp and keep backdrop intact.
+                            if (!mSearchBackdropActive) showSearchBackdrop();
                             mToolbar.setAlpha(1f);
                             View suggestions = suggestionsView();
                             if (suggestions != null) suggestions.setAlpha(1f);
@@ -392,6 +403,8 @@ final class BoneSearchController {
         ToolbarManager tm = mActivity.getToolbarManager();
         if (tm == null) return;
         mOpenedAsNewTab = newTab;
+        mOpenRequestedAtMs = SystemClock.uptimeMillis();
+        mToolbar.removeCallbacks(mDismissAfterHide);
         showSearchBackdrop();
         if (mLayouts.getActiveLayoutType() != LayoutType.BROWSING
                 || mLayouts.isLayoutStartingToShow(LayoutType.BROWSING)) {
@@ -418,7 +431,11 @@ final class BoneSearchController {
 
     private void beginSearchNow(boolean newTab, @Nullable String text) {
         ToolbarManager tm = mActivity.getToolbarManager();
-        if (tm == null || !mActivity.areTabModelsInitialized()) return;
+        if (tm == null || !mActivity.areTabModelsInitialized()) {
+            hideSearchBackdropImmediate();
+            return;
+        }
+        mOpenRequestedAtMs = SystemClock.uptimeMillis();
         var selector = mActivity.getTabModelSelector();
         Tab tab = selector.getCurrentTab();
         if (tab == null) {
@@ -431,7 +448,10 @@ final class BoneSearchController {
             if (tab == null) {
                 BoneBrowser.openEmptyState(selector);
                 tab = selector.getCurrentTab();
-                if (tab == null) return;
+                if (tab == null) {
+                    hideSearchBackdropImmediate();
+                    return;
+                }
             }
         }
 
@@ -452,6 +472,7 @@ final class BoneSearchController {
 
         // Reveal styled glass search bar and request IME synchronously on the tap frame for
         // zero-delay keyboard presentation.
+        mState = STATE_OPENING;
         BoneBar.setSearchVisible(mToolbar, true);
         mChromeView.setSearchActive(true);
         mControls.setVisibility(View.VISIBLE);
@@ -471,9 +492,16 @@ final class BoneSearchController {
     }
 
     void dismissSearch() {
+        cancelPendingSearch();
         ToolbarManager tm = mActivity.getToolbarManager();
         if (tm != null) tm.endFuseboxInput();
         if (mUrlBar.hasFocus()) mUrlBar.clearFocus();
+        if (!mOmniboxFocused || mState == STATE_CLOSED) {
+            mState = STATE_CLOSED;
+            hideSearchBackdropImmediate();
+            BoneBar.setSearchVisible(mToolbar, false);
+            mChromeView.setSearchActive(false);
+        }
     }
 
     private void onOmniboxFocusChanged(boolean hasFocus) {
@@ -557,11 +585,16 @@ final class BoneSearchController {
                 && mSawKeyboard
                 && mChromeView.hasWindowFocus()
                 && !isInRotationGrace()
+                && !isInOpenGrace()
                 && !BoneSuggestions.isKeyboardHiddenByScroll()) {
             // Non-animated keyboard hide fallback (e.g. instant hide or reduced motion).
             mToolbar.removeCallbacks(mDismissAfterHide);
             mToolbar.postDelayed(mDismissAfterHide, DISMISS_AFTER_HIDE_MS);
         }
+    }
+
+    private boolean isInOpenGrace() {
+        return SystemClock.uptimeMillis() - mOpenRequestedAtMs < 320;
     }
 
     private void onChromeBoundsChanged(int w, int h) {
@@ -940,8 +973,7 @@ final class BoneSearchController {
                                     case MotionEvent.ACTION_DOWN -> {
                                         mDownX = e.getX();
                                         mDownY = e.getY();
-                                        mTrackingBlank =
-                                                list.findChildViewUnder(mDownX, mDownY) == null;
+                                        mTrackingBlank = isAboveSuggestionItems(list, mDownY);
                                     }
                                     case MotionEvent.ACTION_MOVE -> {
                                         if (mTrackingBlank
@@ -953,9 +985,7 @@ final class BoneSearchController {
                                         }
                                     }
                                     case MotionEvent.ACTION_UP -> {
-                                        if (mTrackingBlank
-                                                && list.findChildViewUnder(e.getX(), e.getY())
-                                                        == null) {
+                                        if (mTrackingBlank && isAboveSuggestionItems(list, e.getY())) {
                                             mTrackingBlank = false;
                                             dismissSearch();
                                             return true;
@@ -969,6 +999,24 @@ final class BoneSearchController {
                         });
             }
         }
+    }
+
+    /**
+     * Returns true only when {@code y} lies in the empty dimmed backdrop strictly above the topmost
+     * rendered suggestion card (so tapping group headers or divider gaps between cards never
+     * accidentally dismisses Search).
+     */
+    private static boolean isAboveSuggestionItems(RecyclerView list, float y) {
+        int count = list.getChildCount();
+        if (count == 0) return true;
+        int minTop = Integer.MAX_VALUE;
+        for (int i = 0; i < count; i++) {
+            View child = list.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE) {
+                minTop = Math.min(minTop, child.getTop());
+            }
+        }
+        return minTop == Integer.MAX_VALUE || y < minTop;
     }
 
     private boolean keyboardShowing() {

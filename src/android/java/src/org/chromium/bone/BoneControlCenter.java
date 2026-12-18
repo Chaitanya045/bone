@@ -43,6 +43,7 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
@@ -115,6 +116,8 @@ final class BoneControlCenter {
         void onScanQr();
 
         void onPinsChanged();
+
+        default void onDismissed() {}
     }
 
     private final ChromeActivity mActivity;
@@ -122,10 +125,13 @@ final class BoneControlCenter {
     private final Host mHost;
     private final float mDp;
     private final Dialog mDialog;
+    private final FrameLayout mRoot;
     private final View mScrim;
     private final DragDismissCard mCard;
     private final ScrollView mBodyScroll;
     private final LinearLayout mBody;
+    private final TextView mInlineToast;
+    private final Runnable mHideInlineToast;
     private final BoneSpring mSheetY = new BoneSpring(0f, 0.5f);
     private final Runnable mSpringFrame = this::stepSheetSpring;
     private boolean mSpringQueued;
@@ -338,7 +344,41 @@ final class BoneControlCenter {
         cardLp.leftMargin = 0;
         cardLp.rightMargin = 0;
         cardLp.bottomMargin = 0;
+        mRoot = root;
         root.addView(mCard, cardLp);
+
+        // Inline frosted toast pill shown inside the Dialog window so toggles that keep the sheet
+        // open (e.g. Pin Tab) show feedback above the sheet instead of behind it.
+        mInlineToast = new TextView(activity);
+        mInlineToast.setTextColor(0xFFF4F4F6);
+        mInlineToast.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        mInlineToast.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        mInlineToast.setSingleLine(true);
+        mInlineToast.setEllipsize(TextUtils.TruncateAt.END);
+        mInlineToast.setPadding(dp(18), dp(10), dp(18), dp(10));
+        GradientDrawable toastBg = new GradientDrawable();
+        toastBg.setCornerRadius(dp(22));
+        toastBg.setColor(0xEB16161B);
+        toastBg.setStroke(Math.max(1, dp(1)), 0x2EFFFFFF);
+        mInlineToast.setBackground(toastBg);
+        mInlineToast.setElevation(dp(14));
+        mInlineToast.setVisibility(View.GONE);
+        mInlineToast.setAlpha(0f);
+        FrameLayout.LayoutParams toastLp =
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        toastLp.topMargin = dp(56);
+        root.addView(mInlineToast, toastLp);
+        mHideInlineToast =
+                () ->
+                        mInlineToast
+                                .animate()
+                                .alpha(0f)
+                                .setDuration(160)
+                                .withEndAction(() -> mInlineToast.setVisibility(View.GONE))
+                                .start();
 
         root.setOnApplyWindowInsetsListener(
                 (v, insets) -> {
@@ -363,8 +403,15 @@ final class BoneControlCenter {
                         lp.bottomMargin = 0;
                         mCard.setLayoutParams(lp);
                     }
-                    mCard.setPadding(
-                            dp(16) + sideL, dp(10), dp(16) + sideR, dp(18) + mNavBottomPx);
+                    // Only apply side cutout padding when the sheet spans edge-to-edge; a centered
+                    // 480dp landscape card already sits clear of side cutouts.
+                    int padL = targetW == ViewGroup.LayoutParams.MATCH_PARENT ? dp(16) + sideL : dp(16);
+                    int padR = targetW == ViewGroup.LayoutParams.MATCH_PARENT ? dp(16) + sideR : dp(16);
+                    mCard.setPadding(padL, dp(10), padR, dp(18) + mNavBottomPx);
+                    if (mInlineToast.getLayoutParams() instanceof FrameLayout.LayoutParams tlp) {
+                        tlp.topMargin = Math.max(status.top, cutout.top) + dp(14);
+                        mInlineToast.setLayoutParams(tlp);
+                    }
                     return insets;
                 });
 
@@ -373,6 +420,12 @@ final class BoneControlCenter {
         mDialog.setCancelable(true);
         mDialog.setCanceledOnTouchOutside(true);
         mDialog.setOnCancelListener(d -> mDismissing = true);
+        mDialog.setOnDismissListener(
+                d -> {
+                    stopSheetSpring();
+                    mInlineToast.removeCallbacks(mHideInlineToast);
+                    mHost.onDismissed();
+                });
         Window window = mDialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -385,6 +438,15 @@ final class BoneControlCenter {
             attrs.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             window.setAttributes(attrs);
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                // Dark scrim & sheet sit behind both system bars: keep both status icons and nav
+                // pill light even when the system is in Light mode.
+                controller.setSystemBarsAppearance(
+                        0,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
         }
     }
 
@@ -404,7 +466,10 @@ final class BoneControlCenter {
                         ? tab.getTitle()
                         : (hasWebPage ? domain : "No open tab");
         if (favBmp != null) {
-            favBg.setColor(0x22FFFFFF);
+            // Pick light backing only when the favicon's visible pixels are dark (black logos on
+            // transparent), and dark backing when the favicon itself is light/white (e.g. GitHub's
+            // dark-mode white octocat).
+            favBg.setColor(isDarkFavicon(favBmp) ? 0xEEF5F5F8 : 0x26FFFFFF);
             favBox.setBackground(favBg);
             ImageView iv = new ImageView(context);
             iv.setImageDrawable(new BitmapDrawable(context.getResources(), favBmp));
@@ -724,6 +789,17 @@ final class BoneControlCenter {
 
     private void showQuickToast(String msg) {
         if (mActivity.isActivityFinishingOrDestroyed()) return;
+        if (mDialog.isShowing() && !mDismissing) {
+            mInlineToast.removeCallbacks(mHideInlineToast);
+            mInlineToast.animate().cancel();
+            mInlineToast.setText(msg);
+            mInlineToast.setVisibility(View.VISIBLE);
+            mInlineToast.setAlpha(0f);
+            mInlineToast.setTranslationY(-dp(8));
+            mInlineToast.animate().alpha(1f).translationY(0f).setDuration(140).start();
+            mInlineToast.postDelayed(mHideInlineToast, 1_900);
+            return;
+        }
         Snackbar sb =
                 Snackbar.make(
                                 msg,
@@ -740,6 +816,28 @@ final class BoneControlCenter {
             return activity.getTabModelSelector().getCurrentModel().getProfile();
         }
         return null;
+    }
+
+    private static boolean isDarkFavicon(Bitmap bmp) {
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        if (w <= 0 || h <= 0) return false;
+        int stepX = Math.max(1, w / 8);
+        int stepY = Math.max(1, h / 8);
+        double lumSum = 0;
+        int count = 0;
+        for (int y = 0; y < h; y += stepY) {
+            for (int x = 0; x < w; x += stepX) {
+                int c = bmp.getPixel(x, y);
+                if (Color.alpha(c) < 64) continue;
+                lumSum +=
+                        0.2126 * Color.red(c)
+                                + 0.7152 * Color.green(c)
+                                + 0.0722 * Color.blue(c);
+                count++;
+            }
+        }
+        return count > 0 && (lumSum / count) < 120.0;
     }
 
     private static String displayHost(GURL url) {
@@ -932,13 +1030,17 @@ final class BoneControlCenter {
         void setState(boolean on, String subText) {
             sub.setText(subText);
             boolean active = on && enabled;
+            int activeBg = BoneAccent.armedBubbleFill(root.getContext());
+            int activeInk = BoneAccent.armedBubbleInk(root.getContext());
+            boolean lightActive = activeInk != Color.WHITE;
+            int activeMuted = lightActive ? TILE_ON_MUTED : 0xCCFFFFFF;
             root.setBackground(
                     makeRippleRounded(
-                            active ? TILE_ON_BG : TILE_OFF_BG,
-                            active ? RIPPLE_LIGHT : RIPPLE_DARK,
+                            active ? activeBg : TILE_OFF_BG,
+                            active ? (lightActive ? RIPPLE_LIGHT : RIPPLE_DARK) : RIPPLE_DARK,
                             dp(18)));
-            int fg = active ? TILE_ON_INK : INK;
-            int fgMuted = active ? TILE_ON_MUTED : MUTED;
+            int fg = active ? activeInk : INK;
+            int fgMuted = active ? activeMuted : MUTED;
             title.setTextColor(fg);
             sub.setTextColor(fgMuted);
             icon.setColor(fg);
@@ -971,6 +1073,7 @@ final class BoneControlCenter {
             stopSheetSpring();
             mDismissing = false;
             mDismissPending = false;
+            mAfterDismiss = null;
             mStartSheetY = mSheetY.x;
             mSheetY.set(mSheetY.x);
             if (mVelocity != null) mVelocity.recycle();
@@ -980,16 +1083,13 @@ final class BoneControlCenter {
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
+            // Never interrupt an action-triggered dismiss (Settings, Find in Page, Scan QR).
+            if (mDismissPending && mAfterDismiss != null) return true;
             int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 mDragging = false;
                 mDownX = e.getRawX();
                 mDownY = e.getRawY();
-                // Catch an in-flight settle spring cleanly.
-                if (!mSheetY.atRest() && !mDismissPending) {
-                    stopSheetSpring();
-                    mSheetY.set(mSheetY.x);
-                }
                 return false;
             }
             if (action == MotionEvent.ACTION_MOVE && !mDragging) {
@@ -998,7 +1098,13 @@ final class BoneControlCenter {
                 boolean canScrollUp = mBodyScroll != null && mBodyScroll.canScrollVertically(-1);
                 boolean inPeek = mSheetY.x > dp(24);
                 boolean vertical = Math.abs(dy) > mSlop && Math.abs(dy) > Math.abs(dx) * 1.1f;
-                if (vertical && (inPeek || (dy > 0 && !canScrollUp) || (dy < 0 && !canScrollUp && mBodyScroll != null && !mBodyScroll.canScrollVertically(1)))) {
+                if (vertical
+                        && (inPeek
+                                || (dy > 0 && !canScrollUp)
+                                || (dy < 0
+                                        && !canScrollUp
+                                        && mBodyScroll != null
+                                        && !mBodyScroll.canScrollVertically(1)))) {
                     beginDrag(e);
                     return true;
                 }
@@ -1019,6 +1125,7 @@ final class BoneControlCenter {
         @SuppressLint("ClickableViewAccessibility")
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (mDismissPending && mAfterDismiss != null) return true;
             int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 mDownX = e.getRawX();
@@ -1043,9 +1150,20 @@ final class BoneControlCenter {
                     mVelocity = null;
                 }
                 mDragging = false;
+                float dy = e.getRawY() - mDownY;
                 float y = mSheetY.x;
                 float h = Math.max(getHeight(), dp(300));
                 float peekY = peekDetentY();
+                // Tapping the grab handle / sheet header while resting at peek detent expands it.
+                if (action == MotionEvent.ACTION_UP
+                        && mStartSheetY > dp(24)
+                        && Math.abs(dy) < mSlop
+                        && Math.abs(vy) < 120f * mDp) {
+                    mSheetY.to(0f);
+                    BoneHaptics.tick(this);
+                    scheduleSheetSpring();
+                    return true;
+                }
                 float projected = y + vy * 0.14f;
                 if (action == MotionEvent.ACTION_UP
                         && (projected > h * 0.62f || vy > 850f * mDp)) {

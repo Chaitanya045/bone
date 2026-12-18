@@ -16,6 +16,7 @@ import org.chromium.build.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Minimal host contract between Chromium's toolbar module ({@code ToolbarPhone},
@@ -62,6 +63,8 @@ public final class BoneBar {
     }
 
     private static final WeakHashMap<View, Host> sHosts = new WeakHashMap<>();
+    private static final CopyOnWriteArrayList<Runnable> sToastClearanceListeners =
+            new CopyOnWriteArrayList<>();
 
     private static @Nullable Host hostFor(Context context) {
         if (sHosts.isEmpty()) return null;
@@ -208,6 +211,7 @@ public final class BoneBar {
     public static void setSearchVisible(View toolbar, boolean visible) {
         Host host = sHosts.get(toolbar);
         if (host == null) return;
+        boolean searchChanged = host.searchVisible != visible;
         host.searchVisible = visible;
         if (visible) {
             // Ensure ToolbarControlContainer and toolbar_container ancestors are visible even if
@@ -224,6 +228,7 @@ public final class BoneBar {
         toolbar.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
         if (visible) toolbar.setAlpha(1f);
         if (!visible && host.onColorChanged != null) host.onColorChanged.run();
+        if (searchChanged) notifyToastClearanceListeners();
     }
 
     public static void setColorListener(View toolbar, @Nullable Runnable listener) {
@@ -240,7 +245,24 @@ public final class BoneBar {
     /** Reports BoneChromeView's live bottom clearance so BoneToast never overlaps the dock/pill. */
     public static void setToastClearance(View toolbar, int clearancePx) {
         Host host = sHosts.get(toolbar);
-        if (host != null) host.toastClearancePx = Math.max(0, clearancePx);
+        if (host == null) return;
+        int next = Math.max(0, clearancePx);
+        if (host.toastClearancePx != next) {
+            host.toastClearancePx = next;
+            notifyToastClearanceListeners();
+        }
+    }
+
+    public static void addToastClearanceListener(Runnable listener) {
+        sToastClearanceListeners.addIfAbsent(listener);
+    }
+
+    public static void removeToastClearanceListener(Runnable listener) {
+        sToastClearanceListeners.remove(listener);
+    }
+
+    private static void notifyToastClearanceListeners() {
+        for (Runnable listener : sToastClearanceListeners) listener.run();
     }
 
     /** Returns the live bottom clearance (px) for BoneToast in {@code context}'s activity. */

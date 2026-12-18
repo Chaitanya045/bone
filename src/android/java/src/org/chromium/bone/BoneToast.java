@@ -24,6 +24,8 @@ import android.widget.TextView;
 
 import org.chromium.build.annotations.NullMarked;
 
+import java.util.WeakHashMap;
+
 /**
  * Bone's custom floating liquid-glass toast/snackbar treatment, hooked cleanly into Chromium's
  * {@code SnackbarView}.
@@ -40,6 +42,7 @@ public final class BoneToast {
     private static final int ACTION_FILL = 0x1FFFFFFF;
     private static final int TEXT_COLOR = 0xFFF4F4F6;
     private static final int ACTION_TEXT_COLOR = 0xFFFFFFFF;
+    private static final WeakHashMap<ViewGroup, Boolean> sWired = new WeakHashMap<>();
 
     private BoneToast() {}
 
@@ -67,10 +70,10 @@ public final class BoneToast {
         LayerDrawable bg = new LayerDrawable(new GradientDrawable[] {base, sheen});
         card.setBackground(bg);
         card.setMinimumHeight(Math.round(44f * dp));
-        card.setElevation(24f * dp);
-        card.setTranslationZ(24f * dp);
-        container.setElevation(24f * dp);
-        container.setTranslationZ(24f * dp);
+        card.setElevation(12f * dp);
+        card.setTranslationZ(0f);
+        container.setElevation(12f * dp);
+        container.setTranslationZ(0f);
         card.setClipToOutline(true);
         card.setOutlineProvider(
                 new ViewOutlineProvider() {
@@ -141,6 +144,40 @@ public final class BoneToast {
 
         int screenW = context.getResources().getDisplayMetrics().widthPixels;
         applyMaxMessageWidth(card, screenW, dp);
+        wireLiveReposition(container);
+    }
+
+    private static void wireLiveReposition(ViewGroup container) {
+        if (sWired.put(container, Boolean.TRUE) != null) return;
+        Runnable reposition =
+                () -> {
+                    if (!container.isAttachedToWindow()) return;
+                    if (container.getParent() instanceof ViewGroup parent
+                            && container.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
+                        position(parent, container, lp);
+                    }
+                };
+        container.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                    @Override
+                    public void onViewAttachedToWindow(View v) {
+                        BoneBar.addToastClearanceListener(reposition);
+                        v.post(reposition);
+                    }
+
+                    @Override
+                    public void onViewDetachedFromWindow(View v) {
+                        BoneBar.removeToastClearanceListener(reposition);
+                    }
+                });
+        if (container.isAttachedToWindow()) {
+            BoneBar.addToastClearanceListener(reposition);
+        }
+        container.setOnApplyWindowInsetsListener(
+                (v, insets) -> {
+                    v.post(reposition);
+                    return v.onApplyWindowInsets(insets);
+                });
     }
 
     /**
@@ -186,15 +223,20 @@ public final class BoneToast {
             bottomMargin = Math.max(0, clearanceFromWindow - alreadyLifted) + Math.round(12f * dp);
         }
 
+        // Prevent wrap_content BottomContainer from clipping the toast's elevation shadow.
+        parent.setClipChildren(false);
+        parent.setClipToPadding(false);
+
         // Never allow a toast to climb into the upper half / off-screen on compact viewports.
-        // Clamp against the full window height (NOT parent.getHeight(), because BottomContainer is
-        // wrap_content and grows to fit lp.bottomMargin).
+        // Clamp against the full window height minus alreadyLifted (NOT parent.getHeight(),
+        // because BottomContainer is wrap_content and grows to fit lp.bottomMargin).
         int windowH =
                 windowBottom > 0
                         ? windowBottom
                         : context.getResources().getDisplayMetrics().heightPixels;
         if (windowH > 0) {
-            int maxBottom = Math.max(Math.round(72f * dp), windowH - Math.round(160f * dp));
+            int maxBottom =
+                    Math.max(Math.round(12f * dp), windowH - alreadyLifted - Math.round(160f * dp));
             bottomMargin = Math.min(bottomMargin, maxBottom);
         }
 
@@ -212,6 +254,8 @@ public final class BoneToast {
                 lp.width != targetWidth
                         || lp.gravity != targetGravity
                         || lp.bottomMargin != bottomMargin
+                        || lp.getMarginStart() != sideMargin
+                        || lp.getMarginEnd() != sideMargin
                         || lp.leftMargin != sideMargin
                         || lp.rightMargin != sideMargin;
         if (changed) {
@@ -220,6 +264,8 @@ public final class BoneToast {
             lp.bottomMargin = bottomMargin;
             lp.leftMargin = sideMargin;
             lp.rightMargin = sideMargin;
+            lp.setMarginStart(sideMargin);
+            lp.setMarginEnd(sideMargin);
             container.setLayoutParams(lp);
         }
         return true;

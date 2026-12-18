@@ -127,6 +127,11 @@ final class BoneDockView extends LinearLayout {
     private final ImageButton mNavButton;
     private final ImageButton mMenuButton;
     private final ImageButton mPlusButton;
+    private final RippleDrawable mPlusRipple;
+    private final RippleDrawable mTabsRipple;
+    private final RippleDrawable mDomainRipple;
+    private final RippleDrawable mNavRipple;
+    private final RippleDrawable mMenuRipple;
 
     private final TabsIcon mTabsIcon;
     private final DockIcon mNavIcon;
@@ -200,6 +205,13 @@ final class BoneDockView extends LinearLayout {
         mMenuButton.setOnClickListener(v -> listener.onMenu(v));
         mMenuButton.setOnLongClickListener(v -> listener.onMenuLongPress(v));
 
+        mTabsRipple = makePillRipple(true);
+        mTabsButton.setBackground(mTabsRipple);
+        mNavRipple = makePillRipple(true);
+        mNavButton.setBackground(mNavRipple);
+        mMenuRipple = makePillRipple(true);
+        mMenuButton.setBackground(mMenuRipple);
+
         // Clipped center domain capsule slot hosting outgoing & incoming sliding rows.
         mDomainSlot = new FrameLayout(context);
         mDomainSlot.setClipChildren(true);
@@ -207,11 +219,8 @@ final class BoneDockView extends LinearLayout {
         mDomainSlot.setPadding(Math.round(4 * mDp), 0, Math.round(4 * mDp), 0);
         mDomainSlot.setClickable(true);
         mDomainSlot.setContentDescription("Search or enter address");
-        TypedArray ta =
-                context.obtainStyledAttributes(
-                        new int[] {android.R.attr.selectableItemBackgroundBorderless});
-        mDomainSlot.setBackground(ta.getDrawable(0));
-        ta.recycle();
+        mDomainRipple = makePillRipple(false);
+        mDomainSlot.setBackground(mDomainRipple);
         mDomainSlot.setOnClickListener(v -> listener.onDomainTap());
         mDomainSlot.setOnLongClickListener(v -> listener.onDomainLongPress(mGlassPill));
 
@@ -256,8 +265,8 @@ final class BoneDockView extends LinearLayout {
         GradientDrawable mask = new GradientDrawable();
         mask.setShape(GradientDrawable.OVAL);
         mask.setColor(Color.WHITE);
-        mPlusButton.setBackground(
-                new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), plusLayers, mask));
+        mPlusRipple = new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), plusLayers, mask);
+        mPlusButton.setBackground(mPlusRipple);
         mPlusButton.setElevation(10f * mDp);
         mPlusButton.setOutlineProvider(
                 new ViewOutlineProvider() {
@@ -283,13 +292,20 @@ final class BoneDockView extends LinearLayout {
         button.setContentDescription(description);
         button.setTooltipText(description);
         button.setPadding(0, 0, 0, 0);
-        TypedArray ta =
-                context.obtainStyledAttributes(
-                        new int[] {android.R.attr.selectableItemBackgroundBorderless});
-        button.setBackground(ta.getDrawable(0));
-        ta.recycle();
         button.setLayoutParams(new LayoutParams(widthPx, LayoutParams.MATCH_PARENT));
         return button;
+    }
+
+    private RippleDrawable makePillRipple(boolean circular) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(circular ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
+        if (!circular) mask.setCornerRadius(100f * mDp);
+        mask.setColor(Color.WHITE);
+        return new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF), null, mask);
+    }
+
+    boolean isIncognito() {
+        return mIncognito;
     }
 
     void setNavState(int state, boolean enabled) {
@@ -446,7 +462,7 @@ final class BoneDockView extends LinearLayout {
         mPillBase.setColor(pill);
         mPillBase.setStroke(
                 Math.max(1, Math.round(0.85f * mDp)),
-                mIncognito ? 0x48A78BFA : (darkPill ? 0x24FFFFFF : 0x1A000000));
+                mIncognito ? 0x48A78BFA : (darkPill ? 0x24FFFFFF : 0x28000000));
         mPillSheen.setColors(
                 new int[] {darkPill ? 0x20FFFFFF : 0x52FFFFFF, Color.TRANSPARENT});
 
@@ -458,7 +474,16 @@ final class BoneDockView extends LinearLayout {
         mPlusBg.setStroke(Math.max(1, Math.round(0.85f * mDp)), plusStroke);
         mPlusSheen.setColors(new int[] {plusSheenTop, Color.TRANSPARENT});
         mPlusIcon.setColor(plusInk);
+        boolean lightGlassPlus = !darkPill && !mIncognito && BoneAccent.isGlass(context);
+        mPlusRipple.setColor(ColorStateList.valueOf(lightGlassPlus ? 0x22000000 : 0x33FFFFFF));
         mPlusButton.invalidate();
+
+        ColorStateList pillRippleColor =
+                ColorStateList.valueOf(darkPill ? 0x2AFFFFFF : 0x1E000000);
+        mTabsRipple.setColor(pillRippleColor);
+        mDomainRipple.setColor(pillRippleColor);
+        mNavRipple.setColor(pillRippleColor);
+        mMenuRipple.setColor(pillRippleColor);
 
         int pinAccent = BoneAccent.highlight(context, darkPill, mIncognito);
         mCurrentRow.setPinColor(pinAccent);
