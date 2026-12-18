@@ -56,6 +56,7 @@ android_library("chrome_java") {
 # chrome_java, so this target must not depend on either.
 android_library("ui_java") {
   sources = [
+    "java/src/org/chromium/bone/BoneAccent.java",
     "java/src/org/chromium/bone/BoneBar.java",
     "java/src/org/chromium/bone/BoneImeSync.java",
     "java/src/org/chromium/bone/BoneToast.java",

@@ -182,9 +182,14 @@ public final class BoneBar {
         return true;
     }
 
-    private static boolean isSearchVisibleIn(Context context) {
+    /** Whether Bone's search bar is currently visible above the soft keyboard in {@code context}. */
+    public static boolean isSearchVisible(Context context) {
         Host host = hostFor(context);
         return host != null && host.searchVisible;
+    }
+
+    private static boolean isSearchVisibleIn(Context context) {
+        return isSearchVisible(context);
     }
 
     /** Upstream's address-field colour, forwarded to BoneChromeView for theme/incognito sync. */

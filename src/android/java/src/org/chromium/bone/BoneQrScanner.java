@@ -625,7 +625,7 @@ public final class BoneQrScanner {
             mPaint.setColor(0xEBFFFFFF);
             canvas.drawRoundRect(mRect, 30 * mDp, 30 * mDp, mPaint);
             mPaint.setStyle(Paint.Style.FILL);
-            mPaint.setColor(0xFFE8612D);
+            mPaint.setColor(BoneAccent.highlight(getContext(), true, false));
             canvas.drawRect(mRect.left + 14 * mDp, cy - mDp, mRect.right - 14 * mDp, cy + mDp, mPaint);
         }
     }

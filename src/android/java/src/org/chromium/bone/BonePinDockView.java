@@ -249,7 +249,7 @@ final class BonePinDockView extends LinearLayout {
             View dot = new View(context);
             GradientDrawable dotBg = new GradientDrawable();
             dotBg.setShape(GradientDrawable.OVAL);
-            dotBg.setColor(BoneDockView.ACCENT_BONE);
+            dotBg.setColor(BoneAccent.highlight(context, true, false));
             dotBg.setStroke(dp(1.2f), 0xEE121216);
             dot.setBackground(dotBg);
             FrameLayout.LayoutParams dotLp =

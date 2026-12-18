@@ -97,8 +97,8 @@ import java.util.Set;
  */
 @NullMarked
 final class BoneControlCenter {
-    private static final int SCRIM_COLOR = 0x72000000;
-    private static final int CARD_BG = 0xF215151A;
+    private static final int SCRIM_COLOR = 0x7A000000;
+    private static final int CARD_BG = 0xF514151B;
     private static final int CARD_RIM = 0x2AFFFFFF;
     private static final int CARD_SHEEN_TOP = 0x1EFFFFFF;
     private static final int HANDLE_COLOR = 0x3DFFFFFF;
@@ -126,8 +126,14 @@ final class BoneControlCenter {
     private final DragDismissCard mCard;
     private final ScrollView mBodyScroll;
     private final LinearLayout mBody;
-    private @Nullable ValueAnimator mAnimator;
+    private final BoneSpring mSheetY = new BoneSpring(0f, 0.5f);
+    private final Runnable mSpringFrame = this::stepSheetSpring;
+    private boolean mSpringQueued;
+    private long mLastSpringNs;
+    private boolean mDismissPending;
+    private @Nullable Runnable mAfterDismiss;
     private boolean mDismissing;
+    private int mNavBottomPx;
 
     // Live toggle state holders so tapping updates immediately without closing the card.
     private @Nullable ToggleTile mAdTile;
@@ -173,7 +179,7 @@ final class BoneControlCenter {
         mCard.setOrientation(LinearLayout.VERTICAL);
         mCard.setClickable(true);
         applyCardSurface(mCard, mDp);
-        mCard.setPadding(dp(14), dp(8), dp(14), dp(14));
+        mCard.setPadding(dp(16), dp(10), dp(16), dp(20));
 
         // Grab handle (stays outside scroll so it is always draggable).
         View handle = new View(activity);
@@ -329,9 +335,9 @@ final class BoneControlCenter {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        cardLp.leftMargin = dp(12);
-        cardLp.rightMargin = dp(12);
-        cardLp.bottomMargin = dp(12);
+        cardLp.leftMargin = 0;
+        cardLp.rightMargin = 0;
+        cardLp.bottomMargin = 0;
         root.addView(mCard, cardLp);
 
         root.setOnApplyWindowInsetsListener(
@@ -339,29 +345,26 @@ final class BoneControlCenter {
                     var nav = insets.getInsets(WindowInsets.Type.navigationBars());
                     var status = insets.getInsets(WindowInsets.Type.statusBars());
                     var cutout = insets.getInsets(WindowInsets.Type.displayCutout());
-                    int sideL = Math.max(nav.left, cutout.left) + dp(12);
-                    int sideR = Math.max(nav.right, cutout.right) + dp(12);
-                    int top = Math.max(status.top, cutout.top) + dp(12);
-                    int bottom = Math.max(nav.bottom, cutout.bottom) + dp(12);
-                    int maxW = dp(420);
+                    int sideL = Math.max(nav.left, cutout.left);
+                    int sideR = Math.max(nav.right, cutout.right);
+                    int top = Math.max(status.top, cutout.top) + dp(24);
+                    mNavBottomPx = Math.max(nav.bottom, cutout.bottom);
+                    // Edge-to-edge full width on phones; capped cleanly only on wide tablets/landscape.
                     int screenW = activity.getResources().getDisplayMetrics().widthPixels;
-                    int availW = Math.max(0, screenW - sideL - sideR);
                     int targetW =
-                            availW > maxW ? maxW : ViewGroup.LayoutParams.MATCH_PARENT;
+                            screenW > dp(560) ? dp(480) : ViewGroup.LayoutParams.MATCH_PARENT;
                     FrameLayout.LayoutParams lp =
                             (FrameLayout.LayoutParams) mCard.getLayoutParams();
-                    if (lp.width != targetW
-                            || lp.leftMargin != sideL
-                            || lp.rightMargin != sideR
-                            || lp.topMargin != top
-                            || lp.bottomMargin != bottom) {
+                    if (lp.width != targetW || lp.topMargin != top) {
                         lp.width = targetW;
-                        lp.leftMargin = sideL;
-                        lp.rightMargin = sideR;
+                        lp.leftMargin = 0;
+                        lp.rightMargin = 0;
                         lp.topMargin = top;
-                        lp.bottomMargin = bottom;
+                        lp.bottomMargin = 0;
                         mCard.setLayoutParams(lp);
                     }
+                    mCard.setPadding(
+                            dp(16) + sideL, dp(10), dp(16) + sideR, dp(18) + mNavBottomPx);
                     return insets;
                 });
 
@@ -409,7 +412,10 @@ final class BoneControlCenter {
             FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER);
             favBox.addView(iv, ivLp);
         } else {
-            favBg.setColor(hasWebPage ? 0xFFE8612D : 0xFF3F3F46);
+            boolean incog = tab != null && tab.isIncognitoBranded();
+            favBg.setColor(
+                    hasWebPage ? BoneAccent.buttonFill(context, true, incog) : 0xFF3F3F46);
+            favBg.setStroke(Math.max(1, dp(0.8f)), 0x2EFFFFFF);
             favBox.setBackground(favBg);
             TextView mono = new TextView(context);
             mono.setText(domain.isEmpty() ? "B" : domain.substring(0, 1).toUpperCase());
@@ -517,7 +523,7 @@ final class BoneControlCenter {
         if (mPinTile != null) {
             boolean pinned = hasWebPage && BonePinStore.isTabPinned(mTab);
             mPinTile.setLabel(pinned ? "Pinned" : "Pin Tab");
-            mPinTile.setState(pinned, pinned ? "Tap to unpin" : "Keep in Pins");
+            mPinTile.setState(pinned, pinned ? "Tap to unpin" : "Protect from close");
         }
     }
 
@@ -749,24 +755,17 @@ final class BoneControlCenter {
         mCard.post(
                 () -> {
                     if (mDismissing) return;
-                    cancelAnim();
-                    ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
-                    anim.setDuration(220);
-                    anim.setInterpolator(new DecelerateInterpolator(2.2f));
-                    anim.addUpdateListener(
-                            a -> {
-                                float p = (float) a.getAnimatedValue();
-                                mScrim.setAlpha(p);
-                                mCard.setAlpha(Math.min(1f, p * 1.4f));
-                                mCard.setTranslationY((1f - p) * dp(44));
-                            });
-                    mAnimator = anim;
-                    anim.start();
+                    float startY = Math.max(mCard.getHeight(), dp(320));
+                    mCard.setAlpha(1f);
+                    mSheetY.set(startY);
+                    mSheetY.to(0f);
+                    applySheetPose();
+                    scheduleSheetSpring();
                 });
     }
 
     void dismiss() {
-        cancelAnim();
+        stopSheetSpring();
         mDismissing = true;
         if (mDialog.isShowing()) mDialog.dismiss();
     }
@@ -774,61 +773,101 @@ final class BoneControlCenter {
     private void animateDismiss(@Nullable Runnable after) {
         if (mDismissing) return;
         mDismissing = true;
-        cancelAnim();
-        float startY = mCard.getTranslationY();
-        float endY = Math.max(mCard.getHeight() + dp(28), dp(220));
-        float startScrim = mScrim.getAlpha();
-        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(170);
-        anim.setInterpolator(new DecelerateInterpolator(1.6f));
-        anim.addUpdateListener(
-                a -> {
-                    float p = (float) a.getAnimatedValue();
-                    mCard.setTranslationY(startY + (endY - startY) * p);
-                    mCard.setAlpha(Math.max(0f, 1f - p * 1.15f));
-                    mScrim.setAlpha(startScrim * (1f - p));
-                });
-        anim.addListener(
-                new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        if (mDialog.isShowing()) mDialog.dismiss();
-                        if (after != null && !mActivity.isActivityFinishingOrDestroyed()) {
-                            after.run();
-                        }
-                    }
-                });
-        mAnimator = anim;
-        anim.start();
+        mDismissPending = true;
+        mAfterDismiss = after;
+        float endY = Math.max(mCard.getHeight() + dp(32), dp(340));
+        mSheetY.to(endY, Math.max(mSheetY.v, dp(900)));
+        scheduleSheetSpring();
     }
 
-    private void cancelAnim() {
-        if (mAnimator != null) {
-            mAnimator.cancel();
-            mAnimator = null;
+    private void animateDismissWithVelocity(float vyPx) {
+        if (mDismissing) return;
+        mDismissing = true;
+        mDismissPending = true;
+        mAfterDismiss = null;
+        float endY = Math.max(mCard.getHeight() + dp(32), dp(340));
+        mSheetY.to(endY, Math.max(vyPx, dp(900)));
+        scheduleSheetSpring();
+    }
+
+    private void scheduleSheetSpring() {
+        if (mSpringQueued) return;
+        mSpringQueued = true;
+        mLastSpringNs = 0L;
+        mCard.postOnAnimation(mSpringFrame);
+    }
+
+    private void stopSheetSpring() {
+        mSpringQueued = false;
+        mCard.removeCallbacks(mSpringFrame);
+    }
+
+    private void stepSheetSpring() {
+        mSpringQueued = false;
+        long now = System.nanoTime();
+        float dt =
+                mLastSpringNs == 0L
+                        ? 1f / 60f
+                        : Math.min(0.034f, (now - mLastSpringNs) / 1e9f);
+        mLastSpringNs = now;
+        for (int i = 0; i < 3; i++) {
+            mSheetY.step(dt / 3f);
+        }
+        applySheetPose();
+        if (mDismissPending) {
+            float endY = Math.max(mCard.getHeight() + dp(24), dp(300));
+            if (mSheetY.x >= endY * 0.92f || mSheetY.atRest()) {
+                mDismissPending = false;
+                Runnable after = mAfterDismiss;
+                mAfterDismiss = null;
+                if (mDialog.isShowing()) mDialog.dismiss();
+                if (after != null && !mActivity.isActivityFinishingOrDestroyed()) {
+                    after.run();
+                }
+                return;
+            }
+        }
+        if (!mSheetY.atRest()) {
+            mSpringQueued = true;
+            mLastSpringNs = now;
+            mCard.postOnAnimation(mSpringFrame);
         }
     }
 
+    private void applySheetPose() {
+        float y = mSheetY.x;
+        // Gentle elastic overscroll resistance when pulled above resting top.
+        float visualY = y < 0f ? y * 0.18f : y;
+        mCard.setTranslationY(visualY);
+        float h = Math.max(mCard.getHeight(), dp(300));
+        float scrimAlpha = Math.max(0f, Math.min(1f, 1f - Math.max(0f, visualY) / h));
+        mScrim.setAlpha(scrimAlpha);
+    }
+
     private static void applyCardSurface(View card, float dp) {
-        float radius = 28f * dp;
+        float r = 28f * dp;
+        float[] topOnly = new float[] {r, r, r, r, 0f, 0f, 0f, 0f};
         GradientDrawable base = new GradientDrawable();
-        base.setCornerRadius(radius);
+        base.setCornerRadii(topOnly);
         base.setColor(CARD_BG);
-        base.setStroke(Math.max(1, Math.round(1f * dp)), CARD_RIM);
+        base.setStroke(Math.max(1, Math.round(0.85f * dp)), CARD_RIM);
 
         GradientDrawable sheen =
                 new GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
                         new int[] {CARD_SHEEN_TOP, Color.TRANSPARENT});
-        sheen.setCornerRadius(radius);
+        sheen.setCornerRadii(topOnly);
 
         card.setBackground(new LayerDrawable(new GradientDrawable[] {base, sheen}));
-        card.setElevation(18f * dp);
+        card.setElevation(22f * dp);
+        card.setClipToOutline(true);
         card.setOutlineProvider(
                 new ViewOutlineProvider() {
                     @Override
                     public void getOutline(View view, Outline outline) {
-                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+                        // Extend bottom by +r so only top-left & top-right corners round cleanly.
+                        outline.setRoundRect(
+                                0, 0, view.getWidth(), view.getHeight() + Math.round(r), r);
                     }
                 });
     }
@@ -908,18 +947,35 @@ final class BoneControlCenter {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Swipe-down-to-dismiss card container.
+    // Edge-to-edge interactive bottom sheet container (1:1 interruptible drag + peek detent).
 
     private final class DragDismissCard extends LinearLayout {
-        private final int mSlop;
+        private final float mSlop;
         private boolean mDragging;
         private float mDownX;
         private float mDownY;
+        private float mStartSheetY;
         private @Nullable VelocityTracker mVelocity;
 
         DragDismissCard(Context context) {
             super(context);
-            mSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+            mSlop = ViewConfiguration.get(context).getScaledTouchSlop() * 0.7f;
+        }
+
+        private float peekDetentY() {
+            return Math.max(dp(140), getHeight() * 0.44f);
+        }
+
+        private void beginDrag(MotionEvent e) {
+            mDragging = true;
+            stopSheetSpring();
+            mDismissing = false;
+            mDismissPending = false;
+            mStartSheetY = mSheetY.x;
+            mSheetY.set(mSheetY.x);
+            if (mVelocity != null) mVelocity.recycle();
+            mVelocity = VelocityTracker.obtain();
+            mVelocity.addMovement(e);
         }
 
         @Override
@@ -929,16 +985,21 @@ final class BoneControlCenter {
                 mDragging = false;
                 mDownX = e.getRawX();
                 mDownY = e.getRawY();
+                // Catch an in-flight settle spring cleanly.
+                if (!mSheetY.atRest() && !mDismissPending) {
+                    stopSheetSpring();
+                    mSheetY.set(mSheetY.x);
+                }
                 return false;
             }
             if (action == MotionEvent.ACTION_MOVE && !mDragging) {
                 float dx = e.getRawX() - mDownX;
                 float dy = e.getRawY() - mDownY;
                 boolean canScrollUp = mBodyScroll != null && mBodyScroll.canScrollVertically(-1);
-                if (!canScrollUp && dy > mSlop && dy > Math.abs(dx) * 1.2f) {
-                    mDragging = true;
-                    mVelocity = VelocityTracker.obtain();
-                    mVelocity.addMovement(e);
+                boolean inPeek = mSheetY.x > dp(24);
+                boolean vertical = Math.abs(dy) > mSlop && Math.abs(dy) > Math.abs(dx) * 1.1f;
+                if (vertical && (inPeek || (dy > 0 && !canScrollUp) || (dy < 0 && !canScrollUp && mBodyScroll != null && !mBodyScroll.canScrollVertically(1)))) {
+                    beginDrag(e);
                     return true;
                 }
             }
@@ -948,6 +1009,7 @@ final class BoneControlCenter {
         @Override
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
+            stopSheetSpring();
             if (mVelocity != null) {
                 mVelocity.recycle();
                 mVelocity = null;
@@ -957,14 +1019,19 @@ final class BoneControlCenter {
         @SuppressLint("ClickableViewAccessibility")
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                mDownX = e.getRawX();
+                mDownY = e.getRawY();
+                beginDrag(e);
+                return true;
+            }
             if (!mDragging) return super.onTouchEvent(e);
             if (mVelocity != null) mVelocity.addMovement(e);
-            int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_MOVE) {
-                float dy = Math.max(0f, e.getRawY() - mDownY);
-                setTranslationY(dy);
-                float frac = Math.min(1f, dy / Math.max(1f, getHeight()));
-                mScrim.setAlpha(Math.max(0f, 1f - frac));
+                float dy = e.getRawY() - mDownY;
+                mSheetY.set(mStartSheetY + dy);
+                applySheetPose();
                 return true;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -976,13 +1043,24 @@ final class BoneControlCenter {
                     mVelocity = null;
                 }
                 mDragging = false;
-                float dy = getTranslationY();
+                float y = mSheetY.x;
+                float h = Math.max(getHeight(), dp(300));
+                float peekY = peekDetentY();
+                float projected = y + vy * 0.14f;
                 if (action == MotionEvent.ACTION_UP
-                        && (dy > getHeight() * 0.28f || vy > 700f * mDp)) {
-                    animateDismiss(null);
+                        && (projected > h * 0.62f || vy > 850f * mDp)) {
+                    animateDismissWithVelocity(vy);
+                } else if (action == MotionEvent.ACTION_UP
+                        && projected > peekY * 0.55f
+                        && projected <= h * 0.62f
+                        && vy > -450f * mDp) {
+                    // Rest naturally at the half/peek detent so partial drags pause cleanly.
+                    mSheetY.to(peekY, vy);
+                    BoneHaptics.tick(this);
+                    scheduleSheetSpring();
                 } else {
-                    animate().translationY(0f).setDuration(180).start();
-                    mScrim.animate().alpha(1f).setDuration(180).start();
+                    mSheetY.to(0f, vy);
+                    scheduleSheetSpring();
                 }
                 return true;
             }

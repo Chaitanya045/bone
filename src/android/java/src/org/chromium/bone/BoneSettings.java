@@ -58,6 +58,8 @@ public final class BoneSettings {
             "org.chromium.chrome.browser.privacy.settings.PrivacySettings";
     private static final String TABS =
             "org.chromium.chrome.browser.tasks.tab_management.TabsSettings";
+    private static final String APPEARANCE =
+            "org.chromium.chrome.browser.appearance.settings.AppearanceSettingsFragment";
 
     /** Fragment class name to the preference keys Bone hides on it. */
     private static final Map<String, String[]> HIDDEN =
@@ -183,6 +185,9 @@ public final class BoneSettings {
     /** Bone's key for Settings-only "Auto-close inactive tabs" policy (Off / 30d / 60d / 90d). */
     private static final String AUTO_CLOSE_TABS = "bone_auto_close_inactive_tabs";
 
+    /** Bone's key for customizable accent color (defaults to frosted Glass). */
+    private static final String ACCENT_COLOR = "bone_accent_color";
+
     /** Whether Settings drops its help icons everywhere (SettingsMenuHelper). */
     public static boolean hidesHelp() {
         return true;
@@ -257,6 +262,9 @@ public final class BoneSettings {
         }
         if (TABS.equals(name)) {
             addAutoCloseTabs(page);
+        }
+        if (APPEARANCE.equals(name)) {
+            addAccentColor(page);
         }
     }
 
@@ -334,6 +342,47 @@ public final class BoneSettings {
         group.addPreference(row);
     }
 
+    /** Customizable accent theme picker in Settings -> Appearance (default: frosted Glass). */
+    private static void addAccentColor(PreferenceFragmentCompat page) {
+        if (page.findPreference(ACCENT_COLOR) != null) return;
+        PreferenceGroup group = page.getPreferenceScreen();
+        if (group == null) return;
+        Context context = page.getPreferenceManager().getContext();
+        Preference row = new Preference(context);
+        row.setKey(ACCENT_COLOR);
+        row.setTitle("Accent color");
+        row.setSummary(BoneAccent.current(context).label);
+        row.setPersistent(false);
+        row.setOrder(0);
+        row.setOnPreferenceClickListener(
+                pref -> {
+                    BoneAccent.Preset current = BoneAccent.current(context);
+                    BoneAccent.Preset[] presets = BoneAccent.PRESETS;
+                    String[] labels = new String[presets.length];
+                    int checked = 0;
+                    for (int i = 0; i < presets.length; i++) {
+                        labels[i] = presets[i].label;
+                        if (presets[i].id.equals(current.id)) checked = i;
+                    }
+                    new AlertDialog.Builder(context)
+                            .setTitle("Accent color")
+                            .setSingleChoiceItems(
+                                    labels,
+                                    checked,
+                                    (dialog, which) -> {
+                                        if (which >= 0 && which < presets.length) {
+                                            BoneAccent.set(context, presets[which].id);
+                                            row.setSummary(presets[which].label);
+                                        }
+                                        dialog.dismiss();
+                                    })
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                    return true;
+                });
+        group.addPreference(row);
+    }
+
     /**
      * Called in SettingsSearchCoordinator before the index is resolved: drops Bone's hidden rows
      * (and with a page's row, that page), and indexes the moved search-suggestions switch.
@@ -352,5 +401,10 @@ public final class BoneSettings {
                 AUTO_CLOSE_TABS,
                 "Auto-close inactive tabs",
                 "Close stale unpinned tabs after 30, 60, or 90 days");
+        index.addEntryForKey(
+                APPEARANCE,
+                ACCENT_COLOR,
+                "Accent color",
+                "Glass default or custom tint for Bone buttons and highlights");
     }
 }

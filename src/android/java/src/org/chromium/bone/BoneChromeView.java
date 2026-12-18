@@ -459,6 +459,11 @@ final class BoneChromeView extends FrameLayout {
         scheduleFrame();
     }
 
+    void refreshAccent() {
+        mDock.refreshAccent();
+        applyDockState();
+    }
+
     void setNavState(int state, boolean enabled) {
         mDock.setNavState(state, enabled);
     }
@@ -700,8 +705,9 @@ final class BoneChromeView extends FrameLayout {
 
         float dockTravel =
                 Math.round(BoneBar.PILL_DP * mDp) + Math.max(0, mLastBottomMargin) + 16 * mDp;
-        mDock.setTranslationY(
-                collapse * dockTravel + 12 * mDp * hide + 26 * mDp * mSwitcherProgress);
+        // Stay locked at the exact bottom resting position while cross-morphing with the
+        // switcher bottom bar (no dip-down + bounce-up jump).
+        mDock.setTranslationY(collapse * dockTravel + 12 * mDp * hide);
 
         // Swipe-up-on-"+" Scan QR bubble.
         float qp = Math.max(0f, Math.min(1.15f, mQrPop.x));
@@ -714,27 +720,51 @@ final class BoneChromeView extends FrameLayout {
             mQrBubble.setTranslationY(ty);
             mQrBubble.setScaleX(sc);
             mQrBubble.setScaleY(sc);
-            mQrBubbleBg.setColor(mQrArmed ? BoneDockView.ACCENT_BONE : 0xF01C1C23);
+            int armedBg = BoneAccent.armedBubbleFill(getContext());
+            int armedInk = BoneAccent.armedBubbleInk(getContext());
+            mQrBubbleBg.setColor(mQrArmed ? armedBg : 0xEB1A1A22);
             mQrBubbleBg.setStroke(
-                    Math.max(1, Math.round(0.85f * mDp)), mQrArmed ? 0x55FFFFFF : 0x2AFFFFFF);
+                    Math.max(1, Math.round(0.85f * mDp)), mQrArmed ? 0x55FFFFFF : 0x2EFFFFFF);
+            mQrBubbleLabel.setTextColor(mQrArmed ? armedInk : 0xFFF5F5F8);
+            mQrBubbleIcon.setColor(mQrArmed ? armedInk : 0xFFF5F5F8);
+            mQrBubble.invalidate();
         } else {
             mQrBubble.setVisibility(View.INVISIBLE);
             mQrBubble.setAlpha(0f);
         }
 
-        // Keep BoneToast clear of the active bottom chrome.
+        // Keep BoneToast deliberately positioned right above whichever bottom chrome is active,
+        // measured from the window bottom so BoneToast can convert cleanly to any snackbar parent.
         int navOverlap = navBarOverlapPx();
+        int windowBottom = getRootView().getHeight();
+        getLocationInWindow(mLoc);
+        int ownBottomInWindow = mLoc[1] + getHeight();
+        int parentLift = windowBottom > 0 ? Math.max(0, windowBottom - ownBottomInWindow) : 0;
+        int dockBottomFromWindow =
+                parentLift
+                        + (mLastBottomMargin >= 0
+                                ? mLastBottomMargin
+                                : (navOverlap + BoneBar.gestureLiftFor(this)));
+        int barClearance = dockBottomFromWindow + Math.round(BoneBar.PILL_DP * mDp);
+        if (mDock.getHeight() > 0 && Math.abs(mDock.getTranslationY()) < 1f) {
+            mDock.getLocationInWindow(mLoc);
+            if (mLoc[1] > 0 && windowBottom > mLoc[1]) {
+                barClearance = Math.max(barClearance, windowBottom - mLoc[1]);
+            }
+        }
+        boolean inSwitcher =
+                mSwitcherProgress > 0.25f
+                        || mLayouts.getActiveLayoutType() == LayoutType.BONE_SWITCHER;
         int clearance;
-        if (!show || hide > 0.5f) {
-            clearance = navOverlap;
-        } else if (mSwitcherProgress > 0.4f) {
-            clearance =
-                    Math.max(navOverlap, mLastBottomMargin)
-                            + Math.round((BoneBar.PILL_DP + 172) * mDp);
+        if (inSwitcher) {
+            // Switcher bottom bar matches the browsing dock's 54dp height and resting Y.
+            clearance = barClearance;
+        } else if (!show || hide > 0.5f) {
+            clearance = parentLift + navOverlap;
         } else if (collapse > 0.5f) {
-            clearance = navOverlap + BoneBar.gestureLiftFor(this);
+            clearance = parentLift + navOverlap + BoneBar.gestureLiftFor(this);
         } else {
-            clearance = Math.max(navOverlap, mLastBottomMargin) + Math.round(BoneBar.PILL_DP * mDp);
+            clearance = barClearance;
         }
         BoneBar.setToastClearance(mToolbar, clearance);
     }
@@ -1130,6 +1160,12 @@ final class BoneChromeView extends FrameLayout {
             mPaint.setStrokeCap(Paint.Cap.ROUND);
             mPaint.setStrokeJoin(Paint.Join.ROUND);
             mPaint.setStrokeWidth(1.85f * dp);
+        }
+
+        void setColor(int color) {
+            if (mPaint.getColor() == color) return;
+            mPaint.setColor(color);
+            invalidateSelf();
         }
 
         @Override

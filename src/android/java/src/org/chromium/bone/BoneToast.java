@@ -67,7 +67,10 @@ public final class BoneToast {
         LayerDrawable bg = new LayerDrawable(new GradientDrawable[] {base, sheen});
         card.setBackground(bg);
         card.setMinimumHeight(Math.round(44f * dp));
-        card.setElevation(10f * dp);
+        card.setElevation(24f * dp);
+        card.setTranslationZ(24f * dp);
+        container.setElevation(24f * dp);
+        container.setTranslationZ(24f * dp);
         card.setClipToOutline(true);
         card.setOutlineProvider(
                 new ViewOutlineProvider() {
@@ -134,7 +137,6 @@ public final class BoneToast {
         if (container != card) {
             container.setBackground(null);
             container.setPadding(0, 0, 0, 0);
-            container.setElevation(0f);
         }
 
         int screenW = context.getResources().getDisplayMetrics().widthPixels;
@@ -159,23 +161,41 @@ public final class BoneToast {
             navBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
         }
 
+        int[] loc = new int[2];
+        parent.getLocationInWindow(loc);
+        int parentBottom = loc[1] + parent.getHeight();
+        int windowBottom = container.getRootView().getHeight();
+        int alreadyLifted = windowBottom > 0 ? Math.max(0, windowBottom - parentBottom) : 0;
+
         int bottomMargin;
         if (imeBottom > navBottom) {
-            // Keyboard + bottom search bar open: hover 12dp above the focused search bar.
-            int[] loc = new int[2];
-            parent.getLocationInWindow(loc);
-            int parentBottom = loc[1] + parent.getHeight();
-            int windowBottom = container.getRootView().getHeight();
-            int alreadyLifted = windowBottom > 0 ? Math.max(0, windowBottom - parentBottom) : 0;
+            // Keyboard open: position deliberately above the search pill ONLY when Bone Search is
+            // visible, and directly above the keyboard top when typing into a web page form.
             int imeOverlap = Math.max(0, imeBottom - alreadyLifted);
-            bottomMargin = imeOverlap + Math.round(72f * dp);
+            int aboveIme =
+                    BoneBar.isSearchVisible(context)
+                            ? Math.round((BoneBar.PILL_DP + 14f) * dp)
+                            : Math.round(12f * dp);
+            bottomMargin = imeOverlap + aboveIme;
         } else {
-            // Browsing or card switcher: clear the floating dock + URL pill cleanly, with 14dp gap.
-            int clearance = BoneBar.toastClearance(context);
-            if (clearance <= 0) {
-                clearance = navBottom + BoneBar.gestureLiftFor(container) + Math.round(72f * dp);
+            // Browsing, hidden dock, or switcher: hover 12dp above the active bottom chrome.
+            int clearanceFromWindow = BoneBar.toastClearance(context);
+            if (clearanceFromWindow <= 0) {
+                clearanceFromWindow = navBottom + BoneBar.gestureLiftFor(container);
             }
-            bottomMargin = clearance + Math.round(14f * dp);
+            bottomMargin = Math.max(0, clearanceFromWindow - alreadyLifted) + Math.round(12f * dp);
+        }
+
+        // Never allow a toast to climb into the upper half / off-screen on compact viewports.
+        // Clamp against the full window height (NOT parent.getHeight(), because BottomContainer is
+        // wrap_content and grows to fit lp.bottomMargin).
+        int windowH =
+                windowBottom > 0
+                        ? windowBottom
+                        : context.getResources().getDisplayMetrics().heightPixels;
+        if (windowH > 0) {
+            int maxBottom = Math.max(Math.round(72f * dp), windowH - Math.round(160f * dp));
+            bottomMargin = Math.min(bottomMargin, maxBottom);
         }
 
         int sideMargin = Math.round(20f * dp);

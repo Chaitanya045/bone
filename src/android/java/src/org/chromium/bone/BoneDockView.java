@@ -86,15 +86,21 @@ final class BoneDockView extends LinearLayout {
     interface Listener {
         void onNav();
 
+        boolean onNavLongPress(View anchor);
+
         void onTabs();
 
         boolean onTabsLongPress(View anchor);
 
         void onPlus();
 
+        boolean onPlusLongPress(View anchor);
+
         void onScan();
 
         void onMenu(View anchor);
+
+        boolean onMenuLongPress(View anchor);
 
         void onDomainTap();
 
@@ -109,6 +115,10 @@ final class BoneDockView extends LinearLayout {
                     GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[] {0x40FFFFFF, Color.TRANSPARENT});
     private final GradientDrawable mPlusBg = new GradientDrawable();
+    private final GradientDrawable mPlusSheen =
+            new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] {0x28FFFFFF, Color.TRANSPARENT});
 
     private final ImageButton mTabsButton;
     private final FrameLayout mDomainSlot;
@@ -186,7 +196,9 @@ final class BoneDockView extends LinearLayout {
         mTabsButton.setOnClickListener(v -> listener.onTabs());
         mTabsButton.setOnLongClickListener(v -> listener.onTabsLongPress(v));
         mNavButton.setOnClickListener(v -> listener.onNav());
+        mNavButton.setOnLongClickListener(v -> listener.onNavLongPress(v));
         mMenuButton.setOnClickListener(v -> listener.onMenu(v));
+        mMenuButton.setOnLongClickListener(v -> listener.onMenuLongPress(v));
 
         // Clipped center domain capsule slot hosting outgoing & incoming sliding rows.
         mDomainSlot = new FrameLayout(context);
@@ -230,7 +242,8 @@ final class BoneDockView extends LinearLayout {
         glassLp.setMarginEnd(gapPx);
         addView(mGlassPill, glassLp);
 
-        // Detached 54dp Vermilion / Violet "+" circle button (tap = New Tab Search, swipe up = Scan QR).
+        // Detached 54dp frosted Glass / custom-accent "+" circle button
+        // (tap = New Tab Search, swipe up = Scan QR, long-press = quick new-tab menu).
         mPlusButton = new ImageButton(context);
         mPlusButton.setImageDrawable(mPlusIcon);
         mPlusButton.setScaleType(ImageView.ScaleType.CENTER);
@@ -238,12 +251,13 @@ final class BoneDockView extends LinearLayout {
         mPlusButton.setTooltipText("New tab · Swipe up to scan QR");
         mPlusButton.setPadding(0, 0, 0, 0);
         mPlusBg.setShape(GradientDrawable.OVAL);
-        mPlusBg.setColor(ACCENT_BONE);
+        mPlusSheen.setShape(GradientDrawable.OVAL);
+        LayerDrawable plusLayers = new LayerDrawable(new GradientDrawable[] {mPlusBg, mPlusSheen});
         GradientDrawable mask = new GradientDrawable();
         mask.setShape(GradientDrawable.OVAL);
         mask.setColor(Color.WHITE);
         mPlusButton.setBackground(
-                new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), mPlusBg, mask));
+                new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), plusLayers, mask));
         mPlusButton.setElevation(10f * mDp);
         mPlusButton.setOutlineProvider(
                 new ViewOutlineProvider() {
@@ -253,7 +267,7 @@ final class BoneDockView extends LinearLayout {
                     }
                 });
         mPlusButton.setOnClickListener(v -> listener.onPlus());
-        mPlusIcon.setColor(Color.WHITE);
+        mPlusButton.setOnLongClickListener(v -> listener.onPlusLongPress(v));
 
         addView(mPlusButton, new LayoutParams(heightPx, heightPx));
 
@@ -419,7 +433,12 @@ final class BoneDockView extends LinearLayout {
         mCurrentRow.bind(mDomain, mHasPage, mSecurity, mAdShieldOn, mPinned);
     }
 
+    void refreshAccent() {
+        applyColors();
+    }
+
     private void applyColors() {
+        Context context = getContext();
         int pill = mBasePillColor;
         int icon = mBaseIconColor;
         boolean darkPill = isDark(pill);
@@ -430,7 +449,20 @@ final class BoneDockView extends LinearLayout {
                 mIncognito ? 0x48A78BFA : (darkPill ? 0x24FFFFFF : 0x1A000000));
         mPillSheen.setColors(
                 new int[] {darkPill ? 0x20FFFFFF : 0x52FFFFFF, Color.TRANSPARENT});
-        mPlusBg.setColor(mIncognito ? ACCENT_PRIVATE : ACCENT_BONE);
+
+        int plusFill = BoneAccent.buttonFill(context, darkPill, mIncognito);
+        int plusStroke = BoneAccent.buttonStroke(context, darkPill, mIncognito);
+        int plusSheenTop = BoneAccent.buttonSheenTop(context, darkPill, mIncognito);
+        int plusInk = BoneAccent.iconOnButton(context, darkPill, mIncognito);
+        mPlusBg.setColor(plusFill);
+        mPlusBg.setStroke(Math.max(1, Math.round(0.85f * mDp)), plusStroke);
+        mPlusSheen.setColors(new int[] {plusSheenTop, Color.TRANSPARENT});
+        mPlusIcon.setColor(plusInk);
+        mPlusButton.invalidate();
+
+        int pinAccent = BoneAccent.highlight(context, darkPill, mIncognito);
+        mCurrentRow.setPinColor(pinAccent);
+        mIncomingRow.setPinColor(pinAccent);
 
         if (icon != mCurrentIconColor || darkPill != mCurrentDarkPill) {
             mCurrentIconColor = icon;
@@ -444,6 +476,7 @@ final class BoneDockView extends LinearLayout {
             mNavButton.invalidate();
             mMenuButton.invalidate();
         }
+        mGlassPill.invalidate();
         invalidate();
     }
 
@@ -460,6 +493,7 @@ final class BoneDockView extends LinearLayout {
         private final View mShieldDot;
         private final GradientDrawable mDotBg = new GradientDrawable();
         private final ImageView mPinBadge;
+        private final PinGlyph mPinGlyph;
         private final TextView mDomainText;
 
         DomainRow(Context context, float dp) {
@@ -475,8 +509,9 @@ final class BoneDockView extends LinearLayout {
             dotLp.setMarginEnd(Math.round(6 * dp));
             addView(mShieldDot, dotLp);
 
+            mPinGlyph = new PinGlyph(dp);
             mPinBadge = new ImageView(context);
-            mPinBadge.setImageDrawable(new PinGlyph(dp));
+            mPinBadge.setImageDrawable(mPinGlyph);
             mPinBadge.setVisibility(View.GONE);
             int pinSize = Math.round(12 * dp);
             LayoutParams pinLp = new LayoutParams(pinSize, pinSize);
@@ -497,6 +532,11 @@ final class BoneDockView extends LinearLayout {
 
         void setTextColor(int color) {
             mDomainText.setTextColor(color);
+        }
+
+        void setPinColor(int color) {
+            mPinGlyph.setColor(color);
+            mPinBadge.invalidate();
         }
 
         void bind(String label, boolean hasPage, int security, boolean adShieldOn, boolean pinned) {
@@ -556,8 +596,9 @@ final class BoneDockView extends LinearLayout {
             float fillW = trackW * Math.max(0.06f, Math.min(1f, mLoadProgress));
             float barH = Math.max(2f, 2.2f * mDp);
             mProgPaint.setStyle(Paint.Style.FILL);
-            mProgPaint.setColor(mIncognito ? ACCENT_PRIVATE : ACCENT_BONE);
-            mProgPaint.setAlpha(Math.round(235 * mLoadAlpha));
+            int progColor = BoneAccent.highlight(getContext(), mCurrentDarkPill, mIncognito);
+            mProgPaint.setColor(progColor);
+            mProgPaint.setAlpha(Math.round(((progColor >>> 24) & 0xFF) * mLoadAlpha));
             canvas.drawRoundRect(
                     pad, h - barH - 1.5f * mDp, pad + fillW, h - 1.5f * mDp, barH / 2f, barH / 2f,
                     mProgPaint);
@@ -575,8 +616,13 @@ final class BoneDockView extends LinearLayout {
 
         PinGlyph(float dp) {
             mDp = dp;
-            mPaint.setColor(ACCENT_BONE);
+            mPaint.setColor(0xE6F4F4F8);
             mPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setColor(int color) {
+            mPaint.setColor(color);
+            invalidateSelf();
         }
 
         @Override
