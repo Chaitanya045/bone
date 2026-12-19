@@ -57,7 +57,6 @@ import androidx.core.view.WindowInsetsControllerCompat;
 
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
-import org.chromium.chrome.R;
 import org.chromium.chrome.browser.app.ChromeActivity;
 import org.chromium.chrome.browser.history.BrowsingHistoryBridge;
 import org.chromium.chrome.browser.history.HistoryItem;
@@ -77,6 +76,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Bone's native History manager sheet.
@@ -106,8 +106,11 @@ public final class BoneHistorySheet {
     private final int mChipIdle;
     private final int mRipple;
 
-    private final Dialog mDialog;
-    private final View mScrim;
+    private final boolean mEmbedded;
+    private final @Nullable Runnable mEmbeddedOnBack;
+    private final @Nullable Consumer<Runnable> mEmbeddedDismissAndRun;
+    private final @Nullable Dialog mDialog;
+    private final @Nullable View mScrim;
     private final LinearLayout mSheet;
     private final TextView mSubtitle;
     private final EditText mSearchInput;
@@ -185,6 +188,50 @@ public final class BoneHistorySheet {
         return true;
     }
 
+    static BoneControlCenter.@Nullable SubPage createEmbedded(
+            ChromeActivity activity,
+            @Nullable Profile profile,
+            Runnable onBack,
+            Consumer<Runnable> dismissAndRun) {
+        if (activity.isFinishing() || activity.isDestroyed()) return null;
+        Profile resolved = resolveOriginalProfile(activity, profile);
+        if (resolved == null) return null;
+        BoneHistorySheet panel =
+                new BoneHistorySheet(activity, resolved, profile, true, onBack, dismissAndRun);
+        return new BoneControlCenter.SubPage() {
+            @Override
+            public View view() {
+                return panel.mSheet;
+            }
+
+            @Override
+            public ScrollView scrollView() {
+                return panel.mScroll;
+            }
+
+            @Override
+            public void setBottomPadding(int px) {
+                panel.mContent.setPadding(panel.dp(4), panel.dp(2), panel.dp(4), px);
+            }
+
+            @Override
+            public void hideKeyboard() {
+                panel.hideKeyboard();
+            }
+
+            @Override
+            public void destroy() {
+                panel.mDismissing = true;
+                panel.hideKeyboard();
+                if (panel.mActiveMenu != null) {
+                    panel.mActiveMenu.dismiss();
+                    panel.mActiveMenu = null;
+                }
+                panel.cleanup();
+            }
+        };
+    }
+
     static void show(ChromeActivity activity, @Nullable Profile profile) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         Profile resolved = resolveOriginalProfile(activity, profile);
@@ -192,7 +239,8 @@ public final class BoneHistorySheet {
         if (sCurrent != null) {
             sCurrent.dismissImmediate();
         }
-        BoneHistorySheet sheet = new BoneHistorySheet(activity, resolved, profile);
+        BoneHistorySheet sheet =
+                new BoneHistorySheet(activity, resolved, profile, false, null, null);
         sCurrent = sheet;
         sheet.present();
     }
@@ -212,9 +260,17 @@ public final class BoneHistorySheet {
     }
 
     private BoneHistorySheet(
-            ChromeActivity activity, Profile originalProfile, @Nullable Profile activeProfile) {
+            ChromeActivity activity,
+            Profile originalProfile,
+            @Nullable Profile activeProfile,
+            boolean embedded,
+            @Nullable Runnable onBack,
+            @Nullable Consumer<Runnable> dismissAndRun) {
         mActivity = activity;
         mProfile = originalProfile;
+        mEmbedded = embedded;
+        mEmbeddedOnBack = onBack;
+        mEmbeddedDismissAndRun = dismissAndRun;
         mDp = activity.getResources().getDisplayMetrics().density;
         mIncognito =
                 (activeProfile != null && activeProfile.isOffTheRecord())
@@ -227,103 +283,129 @@ public final class BoneHistorySheet {
         mDark = night || mIncognito;
 
         if (mIncognito) {
-            mBgColor = 0xFF15101F;
-            mCardColor = 0xFF201830;
-            mInk = 0xFFF5F3FA;
-            mSubInk = 0x9EE2DCF2;
-            mHairline = 0x22C4A7FF;
-            mChipIdle = 0x22FFFFFF;
-            mRipple = 0x26C4A7FF;
+            mBgColor = 0xFF1A1426;
+            mCardColor = 0x16FFFFFF;
+            mInk = 0xFFF5F5F8;
+            mSubInk = 0x94F5F5F8;
+            mHairline = 0x1EFFFFFF;
+            mChipIdle = 0x1EFFFFFF;
+            mRipple = 0x24FFFFFF;
         } else if (mDark) {
-            mBgColor = 0xFF0E0E13;
-            mCardColor = 0xFF181820;
-            mInk = 0xFFF4F4F8;
-            mSubInk = 0x99F4F4F8;
-            mHairline = 0x1AFFFFFF;
-            mChipIdle = 0x14FFFFFF;
+            mBgColor = 0xFF15151A;
+            mCardColor = 0x13FFFFFF;
+            mInk = 0xFFF4F4F7;
+            mSubInk = 0x8CF4F4F7;
+            mHairline = 0x16FFFFFF;
+            mChipIdle = 0x16FFFFFF;
             mRipple = 0x22FFFFFF;
         } else {
-            mBgColor = 0xFFF4F4F7;
+            mBgColor = 0xFFF5F5F8;
             mCardColor = 0xFFFFFFFF;
-            mInk = 0xFF14141A;
-            mSubInk = 0x8C14141A;
+            mInk = 0xFF141418;
+            mSubInk = 0x80141418;
             mHairline = 0x12000000;
-            mChipIdle = 0x0C000000;
-            mRipple = 0x14000000;
+            mChipIdle = 0x0E000000;
+            mRipple = 0x16000000;
         }
 
         mBridge = new BrowsingHistoryBridge(originalProfile);
         mBridge.setObserver(mObserver);
         mIconBridge = new LargeIconBridge(originalProfile);
 
-        mDialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
-        Window win = mDialog.getWindow();
-        if (win != null) {
-            WindowCompat.setDecorFitsSystemWindows(win, false);
-            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            win.setLayout(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT);
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            win.setDimAmount(0f);
-            WindowInsetsControllerCompat ic =
-                    WindowCompat.getInsetsController(win, win.getDecorView());
-            if (ic != null) {
-                ic.setAppearanceLightStatusBars(!mDark);
-                ic.setAppearanceLightNavigationBars(!mDark);
+        FrameLayout root = null;
+        if (!embedded) {
+            mDialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
+            Window win = mDialog.getWindow();
+            if (win != null) {
+                WindowCompat.setDecorFitsSystemWindows(win, false);
+                win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                win.setLayout(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.MATCH_PARENT);
+                win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                win.setDimAmount(0f);
+                WindowInsetsControllerCompat ic =
+                        WindowCompat.getInsetsController(win, win.getDecorView());
+                if (ic != null) {
+                    ic.setAppearanceLightStatusBars(!mDark);
+                    ic.setAppearanceLightNavigationBars(!mDark);
+                }
             }
+            mDialog.setCanceledOnTouchOutside(true);
+            mDialog.setOnCancelListener(d -> animateDismiss());
+            mDialog.setOnDismissListener(
+                    d -> {
+                        cleanup();
+                        if (sCurrent == this) sCurrent = null;
+                    });
+
+            root = new FrameLayout(activity);
+            root.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
+
+            mScrim = new View(activity);
+            mScrim.setBackgroundColor(mDark ? 0xA8000000 : 0x7A000000);
+            mScrim.setAlpha(0f);
+            mScrim.setOnClickListener(v -> animateDismiss());
+            root.addView(mScrim, new FrameLayout.LayoutParams(-1, -1));
+
+            mSheet = new DragSheet(activity);
+            mSheet.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable sheetBg = new GradientDrawable();
+            float r = dp(28);
+            sheetBg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+            sheetBg.setColor(mBgColor);
+            sheetBg.setStroke(Math.max(1, dp(0.75f)), mHairline);
+            mSheet.setBackground(sheetBg);
+            mSheet.setElevation(dp(20));
+
+            // Drag handle.
+            View handle = new View(activity);
+            GradientDrawable handleBg = new GradientDrawable();
+            handleBg.setCornerRadius(dp(2));
+            handleBg.setColor(mDark ? 0x38FFFFFF : 0x26000000);
+            handle.setBackground(handleBg);
+            LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(38), dp(4));
+            hLp.gravity = Gravity.CENTER_HORIZONTAL;
+            hLp.topMargin = dp(10);
+            hLp.bottomMargin = dp(12);
+            mSheet.addView(handle, hLp);
+        } else {
+            mDialog = null;
+            mScrim = null;
+            mSheet = new LinearLayout(activity);
+            mSheet.setOrientation(LinearLayout.VERTICAL);
+            mSheet.setBackgroundColor(Color.TRANSPARENT);
         }
-        mDialog.setCanceledOnTouchOutside(true);
-        mDialog.setOnCancelListener(d -> animateDismiss());
-        mDialog.setOnDismissListener(
-                d -> {
-                    cleanup();
-                    if (sCurrent == this) sCurrent = null;
-                });
 
-        FrameLayout root = new FrameLayout(activity);
-        root.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
-
-        mScrim = new View(activity);
-        mScrim.setBackgroundColor(mDark ? 0xA8000000 : 0x7A000000);
-        mScrim.setAlpha(0f);
-        mScrim.setOnClickListener(v -> animateDismiss());
-        root.addView(mScrim, new FrameLayout.LayoutParams(-1, -1));
-
-        mSheet = new DragSheet(activity);
-        mSheet.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable sheetBg = new GradientDrawable();
-        float r = dp(28);
-        sheetBg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
-        sheetBg.setColor(mBgColor);
-        sheetBg.setStroke(Math.max(1, dp(0.75f)), mHairline);
-        mSheet.setBackground(sheetBg);
-        mSheet.setElevation(dp(20));
-
-        // Drag handle.
-        View handle = new View(activity);
-        GradientDrawable handleBg = new GradientDrawable();
-        handleBg.setCornerRadius(dp(2));
-        handleBg.setColor(mDark ? 0x38FFFFFF : 0x26000000);
-        handle.setBackground(handleBg);
-        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(38), dp(4));
-        hLp.gravity = Gravity.CENTER_HORIZONTAL;
-        hLp.topMargin = dp(10);
-        hLp.bottomMargin = dp(12);
-        mSheet.addView(handle, hLp);
-
-        // Header row: Title + subtitle + Clear pill + Close button.
+        // Header row: Back button (when embedded) + Title + subtitle + Close (when standalone).
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(20), dp(2), dp(16), dp(10));
+        header.setPadding(embedded ? dp(2) : dp(20), dp(2), embedded ? dp(2) : dp(16), dp(10));
+
+        if (embedded) {
+            FrameLayout backBtn = new FrameLayout(activity);
+            backBtn.setContentDescription("Back");
+            backBtn.setBackground(makeRoundedRipple(mChipIdle, mRipple, dp(18)));
+            backBtn.setOnClickListener(
+                    v -> {
+                        BoneHaptics.tick(v);
+                        if (mEmbeddedOnBack != null) mEmbeddedOnBack.run();
+                    });
+            backBtn.addView(
+                    new BackIcon(activity, mInk),
+                    new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            bLp.setMarginEnd(dp(12));
+            header.addView(backBtn, bLp);
+        }
 
         LinearLayout titleCol = new LinearLayout(activity);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(activity);
         title.setText("History");
         title.setTextColor(mInk);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, embedded ? 19f : 22f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleCol.addView(title);
 
@@ -332,40 +414,24 @@ public final class BoneHistorySheet {
         mSubtitle.setTextColor(mSubInk);
         mSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
-        subLp.topMargin = dp(2);
+        subLp.topMargin = dp(1);
         titleCol.addView(mSubtitle, subLp);
         header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView clearBtn = new TextView(activity);
-        clearBtn.setText("Clear");
-        clearBtn.setTextColor(mInk);
-        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        clearBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        clearBtn.setGravity(Gravity.CENTER);
-        clearBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
-        clearBtn.setBackground(makeRoundedRipple(mChipIdle, mRipple, dp(18)));
-        clearBtn.setOnClickListener(
-                v -> {
-                    BoneHaptics.tick(v);
-                    hideKeyboard();
-                    dismissAndRun(
-                            () -> mActivity.onOptionsItemSelected(R.id.quick_delete_menu_id, null));
-                });
-        LinearLayout.LayoutParams clrLp = new LinearLayout.LayoutParams(-2, -2);
-        clrLp.setMarginEnd(dp(8));
-        header.addView(clearBtn, clrLp);
-
-        FrameLayout closeBtn = new FrameLayout(activity);
-        closeBtn.setContentDescription("Close History");
-        closeBtn.setBackground(makeRoundedRipple(mChipIdle, mRipple, dp(18)));
-        closeBtn.setOnClickListener(
-                v -> {
-                    BoneHaptics.tick(v);
-                    animateDismiss();
-                });
-        CloseIcon closeIcon = new CloseIcon(activity, mInk);
-        closeBtn.addView(closeIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
-        header.addView(closeBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        if (!embedded) {
+            FrameLayout closeBtn = new FrameLayout(activity);
+            closeBtn.setContentDescription("Close History");
+            closeBtn.setBackground(makeRoundedRipple(mChipIdle, mRipple, dp(18)));
+            closeBtn.setOnClickListener(
+                    v -> {
+                        BoneHaptics.tick(v);
+                        animateDismiss();
+                    });
+            CloseIcon closeIcon = new CloseIcon(activity, mInk);
+            closeBtn.addView(
+                    closeIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+            header.addView(closeBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        }
         mSheet.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
         // Search box row.
@@ -439,8 +505,8 @@ public final class BoneHistorySheet {
         mSearchClear = clearSearchBtn;
         searchBox.addView(clearSearchBtn, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-1, dp(44));
-        sbLp.setMargins(dp(16), dp(2), dp(16), dp(12));
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-1, dp(42));
+        sbLp.setMargins(embedded ? 0 : dp(16), dp(2), embedded ? 0 : dp(16), dp(10));
         mSheet.addView(searchBox, sbLp);
 
         // Scrollable date-grouped history list.
@@ -449,7 +515,7 @@ public final class BoneHistorySheet {
         mScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         mContent = new LinearLayout(activity);
         mContent.setOrientation(LinearLayout.VERTICAL);
-        mContent.setPadding(dp(16), dp(2), dp(16), dp(28));
+        mContent.setPadding(embedded ? 0 : dp(16), dp(2), embedded ? 0 : dp(16), dp(28));
         mScroll.addView(mContent, new FrameLayout.LayoutParams(-1, -2));
         mScroll.setOnScrollChangeListener(
                 (v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
@@ -461,39 +527,43 @@ public final class BoneHistorySheet {
                 });
         mSheet.addView(mScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        int screenH = activity.getResources().getDisplayMetrics().heightPixels;
-        int sheetH = Math.round(screenH * 0.90f);
-        FrameLayout.LayoutParams sLp =
-                new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, sheetH, Gravity.BOTTOM);
-        root.addView(mSheet, sLp);
+        if (!embedded && root != null && mDialog != null) {
+            int screenH = activity.getResources().getDisplayMetrics().heightPixels;
+            int sheetH = Math.round(screenH * 0.90f);
+            FrameLayout.LayoutParams sLp =
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, sheetH, Gravity.BOTTOM);
+            root.addView(mSheet, sLp);
 
-        ViewCompat.setOnApplyWindowInsetsListener(
-                root,
-                (v, insets) -> {
-                    var nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
-                    var ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-                    var top = insets.getInsets(WindowInsetsCompat.Type.statusBars());
-                    mBottomInsetPx = Math.max(nav.bottom, ime.bottom);
-                    mContent.setPadding(dp(16), dp(2), dp(16), dp(28) + mBottomInsetPx);
-                    int maxH = root.getHeight() - top.top - dp(14);
-                    if (maxH > dp(320)) {
-                        FrameLayout.LayoutParams lp =
-                                (FrameLayout.LayoutParams) mSheet.getLayoutParams();
-                        if (lp.height != maxH) {
-                            lp.height = maxH;
-                            mSheet.setLayoutParams(lp);
+            final FrameLayout dialogRoot = root;
+            ViewCompat.setOnApplyWindowInsetsListener(
+                    dialogRoot,
+                    (v, insets) -> {
+                        var nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+                        var ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+                        var top = insets.getInsets(WindowInsetsCompat.Type.statusBars());
+                        mBottomInsetPx = Math.max(nav.bottom, ime.bottom);
+                        mContent.setPadding(dp(16), dp(2), dp(16), dp(28) + mBottomInsetPx);
+                        int maxH = dialogRoot.getHeight() - top.top - dp(14);
+                        if (maxH > dp(320)) {
+                            FrameLayout.LayoutParams lp =
+                                    (FrameLayout.LayoutParams) mSheet.getLayoutParams();
+                            if (lp.height != maxH) {
+                                lp.height = maxH;
+                                mSheet.setLayoutParams(lp);
+                            }
                         }
-                    }
-                    return insets;
-                });
+                        return insets;
+                    });
 
-        mDialog.setContentView(root);
+            mDialog.setContentView(dialogRoot);
+        }
         renderList();
         mBridge.queryHistory("");
     }
 
     private void present() {
+        if (mDialog == null || mScrim == null) return;
         mDialog.show();
         mSheet.post(
                 () -> {
@@ -517,10 +587,23 @@ public final class BoneHistorySheet {
     }
 
     private void dismissAndRun(Runnable action) {
+        if (mEmbedded) {
+            hideKeyboard();
+            if (mEmbeddedDismissAndRun != null) mEmbeddedDismissAndRun.accept(action);
+            return;
+        }
         animateDismissWithVelocity(0f, action);
     }
 
     private void animateDismissWithVelocity(float velocityPxPerSec, @Nullable Runnable after) {
+        if (mEmbedded) {
+            if (mEmbeddedDismissAndRun != null && after != null) {
+                mEmbeddedDismissAndRun.accept(after);
+            } else if (mEmbeddedOnBack != null) {
+                mEmbeddedOnBack.run();
+            }
+            return;
+        }
         if (mDismissing) return;
         mDismissing = true;
         hideKeyboard();
@@ -538,13 +621,13 @@ public final class BoneHistorySheet {
                 a -> {
                     float y = (float) a.getAnimatedValue();
                     mSheet.setTranslationY(y);
-                    mScrim.setAlpha(Math.max(0f, 1f - y / Math.max(1f, endY)));
+                    if (mScrim != null) mScrim.setAlpha(Math.max(0f, 1f - y / Math.max(1f, endY)));
                 });
         anim.addListener(
                 new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
-                        if (mDialog.isShowing()) mDialog.dismiss();
+                        if (mDialog != null && mDialog.isShowing()) mDialog.dismiss();
                         if (after != null && !mActivity.isActivityFinishingOrDestroyed()) {
                             after.run();
                         }
@@ -559,7 +642,7 @@ public final class BoneHistorySheet {
             mActiveMenu.dismiss();
             mActiveMenu = null;
         }
-        if (mDialog.isShowing()) mDialog.dismiss();
+        if (mDialog != null && mDialog.isShowing()) mDialog.dismiss();
     }
 
     private void cleanup() {
@@ -1031,7 +1114,7 @@ public final class BoneHistorySheet {
                     float tx = Math.max(0f, mStartTxY + dy);
                     setTranslationY(tx);
                     float h = Math.max(getHeight(), dp(420));
-                    mScrim.setAlpha(Math.max(0f, 1f - tx / h));
+                    if (mScrim != null) mScrim.setAlpha(Math.max(0f, 1f - tx / h));
                     return true;
                 }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1053,7 +1136,7 @@ public final class BoneHistorySheet {
                                 .setDuration(200)
                                 .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
                                 .start();
-                        mScrim.animate().alpha(1f).setDuration(180).start();
+                        if (mScrim != null) mScrim.animate().alpha(1f).setDuration(180).start();
                     }
                     return true;
                 }
@@ -1064,6 +1147,29 @@ public final class BoneHistorySheet {
 
     // ---------------------------------------------------------------------------------------
     // Minimal crisp vector icons.
+
+    private static final class BackIcon extends View {
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        BackIcon(Context context, int color) {
+            super(context);
+            float dp = context.getResources().getDisplayMetrics().density;
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeCap(Paint.Cap.ROUND);
+            mPaint.setStrokeJoin(Paint.Join.ROUND);
+            mPaint.setStrokeWidth(1.9f * dp);
+            mPaint.setColor(color);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float cy = h * 0.5f;
+            canvas.drawLine(w * 0.62f, h * 0.22f, w * 0.34f, cy, mPaint);
+            canvas.drawLine(w * 0.34f, cy, w * 0.62f, h * 0.78f, mPaint);
+        }
+    }
 
     private static final class CloseIcon extends View {
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);

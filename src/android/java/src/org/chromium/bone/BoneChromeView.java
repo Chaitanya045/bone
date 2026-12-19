@@ -562,6 +562,21 @@ final class BoneChromeView extends FrameLayout {
         update();
     }
 
+    /**
+     * Drives the browsing dock's 1:1 domain slide during a 2D swipe-up + sideways gesture in
+     * {@link BoneSwitcherLayout} so the URL moves continuously with the finger rather than
+     * snapping at the midpoint.
+     */
+    void setSwitcherDomainSlide(float progress, BoneDockView.@Nullable TabPreview incoming) {
+        if (mTabSwipeActive || mTabSwipeAnimating) return;
+        mDock.setSwipePreview(progress, incoming);
+    }
+
+    void clearSwitcherDomainSlide() {
+        if (mTabSwipeActive || mTabSwipeAnimating) return;
+        mDock.setSwipePreview(0f, null);
+    }
+
     void setControlCenterOpen(boolean open) {
         if (mControlCenterOpen == open) return;
         mControlCenterOpen = open;

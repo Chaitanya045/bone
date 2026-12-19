@@ -79,6 +79,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Bone's native Downloads manager sheet.
@@ -112,8 +113,11 @@ public final class BoneDownloadsSheet {
     private final int mChipIdle;
     private final int mRipple;
 
-    private final Dialog mDialog;
-    private final View mScrim;
+    private final boolean mEmbedded;
+    private final @Nullable Runnable mEmbeddedOnBack;
+    private final @Nullable Consumer<Runnable> mEmbeddedDismissAndRun;
+    private final @Nullable Dialog mDialog;
+    private final @Nullable View mScrim;
     private final LinearLayout mSheet;
     private final TextView mSubtitle;
     private final LinearLayout mFilterRow;
@@ -191,19 +195,59 @@ public final class BoneDownloadsSheet {
         return true;
     }
 
+    static BoneControlCenter.SubPage createEmbedded(
+            ChromeActivity activity,
+            @Nullable Profile profile,
+            Runnable onBack,
+            Consumer<Runnable> dismissAndRun) {
+        BoneDownloadsSheet panel =
+                new BoneDownloadsSheet(activity, profile, true, onBack, dismissAndRun);
+        panel.connectProvider();
+        return new BoneControlCenter.SubPage() {
+            @Override
+            public View view() {
+                return panel.mSheet;
+            }
+
+            @Override
+            public ScrollView scrollView() {
+                return panel.mScroll;
+            }
+
+            @Override
+            public void setBottomPadding(int px) {
+                panel.mContent.setPadding(0, panel.dp(4), 0, px);
+            }
+
+            @Override
+            public void destroy() {
+                panel.mDismissing = true;
+                panel.cleanup();
+            }
+        };
+    }
+
     static void show(ChromeActivity activity, @Nullable Profile profile) {
         if (activity.isActivityFinishingOrDestroyed()) return;
         if (sCurrent != null) {
             sCurrent.dismissImmediate();
         }
-        BoneDownloadsSheet sheet = new BoneDownloadsSheet(activity, profile);
+        BoneDownloadsSheet sheet = new BoneDownloadsSheet(activity, profile, false, null, null);
         sCurrent = sheet;
         sheet.present();
     }
 
-    private BoneDownloadsSheet(ChromeActivity activity, @Nullable Profile profile) {
+    private BoneDownloadsSheet(
+            ChromeActivity activity,
+            @Nullable Profile profile,
+            boolean embedded,
+            @Nullable Runnable onBack,
+            @Nullable Consumer<Runnable> dismissAndRun) {
         mActivity = activity;
         mProfile = profile;
+        mEmbedded = embedded;
+        mEmbeddedOnBack = onBack;
+        mEmbeddedDismissAndRun = dismissAndRun;
         mIncognito = profile != null && profile.isOffTheRecord();
         mDark =
                 mIncognito
@@ -213,95 +257,132 @@ public final class BoneDownloadsSheet {
         mDp = activity.getResources().getDisplayMetrics().density;
 
         if (mIncognito) {
-            mBgColor = 0xFF130E1F;
-            mCardColor = 0xFF1E1630;
-            mInk = 0xFFF6F2FF;
-            mSubInk = 0x9CE8DFFF;
-            mHairline = 0x20C4A7FF;
-            mChipIdle = 0xFF281E3E;
-            mRipple = 0x26FFFFFF;
+            mBgColor = 0xFF1A1426;
+            mCardColor = 0x16FFFFFF;
+            mInk = 0xFFF5F5F8;
+            mSubInk = 0x94F5F5F8;
+            mHairline = 0x1EFFFFFF;
+            mChipIdle = 0x1EFFFFFF;
+            mRipple = 0x24FFFFFF;
         } else if (mDark) {
-            mBgColor = 0xFF0D0D11;
-            mCardColor = 0xFF17171E;
-            mInk = 0xFFF4F4F8;
-            mSubInk = 0x8CF4F4F8;
+            mBgColor = 0xFF15151A;
+            mCardColor = 0x13FFFFFF;
+            mInk = 0xFFF4F4F7;
+            mSubInk = 0x8CF4F4F7;
             mHairline = 0x16FFFFFF;
-            mChipIdle = 0xFF1F1F28;
+            mChipIdle = 0x16FFFFFF;
             mRipple = 0x22FFFFFF;
         } else {
-            mBgColor = 0xFFF2F2F6;
+            mBgColor = 0xFFF5F5F8;
             mCardColor = 0xFFFFFFFF;
-            mInk = 0xFF111116;
-            mSubInk = 0x80111116;
+            mInk = 0xFF141418;
+            mSubInk = 0x80141418;
             mHairline = 0x12000000;
-            mChipIdle = 0xFFE6E6EE;
-            mRipple = 0x14000000;
+            mChipIdle = 0x0E000000;
+            mRipple = 0x16000000;
         }
 
-        mDialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
-        Window win = mDialog.getWindow();
-        if (win != null) {
-            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            win.setLayout(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT);
-            win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            win.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-            win.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
-            win.setStatusBarColor(Color.TRANSPARENT);
-            win.setNavigationBarColor(Color.TRANSPARENT);
-            WindowCompat.setDecorFitsSystemWindows(win, false);
-            WindowInsetsControllerCompat ic =
-                    WindowCompat.getInsetsController(win, win.getDecorView());
-            ic.setAppearanceLightStatusBars(!mDark);
-            ic.setAppearanceLightNavigationBars(!mDark);
+        FrameLayout root = null;
+        if (!embedded) {
+            mDialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
+            Window win = mDialog.getWindow();
+            if (win != null) {
+                win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                win.setLayout(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.MATCH_PARENT);
+                win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                win.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+                win.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+                win.setStatusBarColor(Color.TRANSPARENT);
+                win.setNavigationBarColor(Color.TRANSPARENT);
+                WindowCompat.setDecorFitsSystemWindows(win, false);
+                WindowInsetsControllerCompat ic =
+                        WindowCompat.getInsetsController(win, win.getDecorView());
+                ic.setAppearanceLightStatusBars(!mDark);
+                ic.setAppearanceLightNavigationBars(!mDark);
+            }
+
+            root = new FrameLayout(activity);
+            root.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
+
+            mScrim = new View(activity);
+            mScrim.setBackgroundColor(mDark ? 0xB8000000 : 0x6E000000);
+            mScrim.setAlpha(0f);
+            mScrim.setOnClickListener(v -> dismissAnimated());
+            root.addView(mScrim, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            mDialog = null;
+            mScrim = null;
         }
-
-        FrameLayout root = new FrameLayout(activity);
-        root.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
-
-        mScrim = new View(activity);
-        mScrim.setBackgroundColor(mDark ? 0xB8000000 : 0x6E000000);
-        mScrim.setAlpha(0f);
-        mScrim.setOnClickListener(v -> dismissAnimated());
-        root.addView(mScrim, new FrameLayout.LayoutParams(-1, -1));
 
         mSheet = new LinearLayout(activity);
         mSheet.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable sheetBg = new GradientDrawable();
-        float topR = 26f * mDp;
-        sheetBg.setCornerRadii(new float[] {topR, topR, topR, topR, 0f, 0f, 0f, 0f});
-        sheetBg.setColor(mBgColor);
-        sheetBg.setStroke(Math.max(1, dp(1)), mHairline);
-        mSheet.setBackground(sheetBg);
-        mSheet.setClickable(true);
+        if (!embedded) {
+            GradientDrawable sheetBg = new GradientDrawable();
+            float topR = 26f * mDp;
+            sheetBg.setCornerRadii(new float[] {topR, topR, topR, topR, 0f, 0f, 0f, 0f});
+            sheetBg.setColor(mBgColor);
+            sheetBg.setStroke(Math.max(1, dp(1)), mHairline);
+            mSheet.setBackground(sheetBg);
+            mSheet.setClickable(true);
+        } else {
+            mSheet.setBackgroundColor(Color.TRANSPARENT);
+        }
 
-        // Top drag handle + header (supports downward swipe-to-dismiss).
+        // Top drag handle (standalone only) + header.
         LinearLayout headerWrap = new LinearLayout(activity);
         headerWrap.setOrientation(LinearLayout.VERTICAL);
-        headerWrap.setPadding(dp(20), dp(10), dp(16), dp(10));
-        installDragToDismiss(headerWrap);
+        headerWrap.setPadding(
+                embedded ? dp(2) : dp(20),
+                embedded ? dp(2) : dp(10),
+                embedded ? dp(2) : dp(16),
+                dp(10));
+        if (!embedded) {
+            installDragToDismiss(headerWrap);
 
-        View handle = new View(activity);
-        GradientDrawable handleBg = new GradientDrawable();
-        handleBg.setCornerRadius(100f * mDp);
-        handleBg.setColor(mDark ? 0x38FFFFFF : 0x26000000);
-        handle.setBackground(handleBg);
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(38), dp(4));
-        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = dp(12);
-        headerWrap.addView(handle, handleLp);
+            View handle = new View(activity);
+            GradientDrawable handleBg = new GradientDrawable();
+            handleBg.setCornerRadius(100f * mDp);
+            handleBg.setColor(mDark ? 0x38FFFFFF : 0x26000000);
+            handle.setBackground(handleBg);
+            LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(38), dp(4));
+            handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+            handleLp.bottomMargin = dp(12);
+            headerWrap.addView(handle, handleLp);
+        }
 
         LinearLayout titleRow = new LinearLayout(activity);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        if (embedded) {
+            FrameLayout backBtn = new FrameLayout(activity);
+            GradientDrawable backBg = new GradientDrawable();
+            backBg.setShape(GradientDrawable.OVAL);
+            backBg.setColor(mChipIdle);
+            backBtn.setBackground(
+                    new RippleDrawable(ColorStateList.valueOf(mRipple), backBg, null));
+            backBtn.setContentDescription("Back");
+            backBtn.setOnClickListener(
+                    v -> {
+                        BoneHaptics.tick(v);
+                        if (mEmbeddedOnBack != null) mEmbeddedOnBack.run();
+                    });
+            backBtn.addView(
+                    new BackIconView(activity, mInk),
+                    new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            bLp.setMarginEnd(dp(12));
+            titleRow.addView(backBtn, bLp);
+        }
 
         LinearLayout titleCol = new LinearLayout(activity);
         titleCol.setOrientation(LinearLayout.VERTICAL);
 
         TextView title = new TextView(activity);
         title.setText(mIncognito ? "Private Downloads" : "Downloads");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, embedded ? 19f : 22f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         title.setTextColor(mInk);
         titleCol.addView(title);
@@ -311,23 +392,26 @@ public final class BoneDownloadsSheet {
         mSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         mSubtitle.setTextColor(mSubInk);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
-        subLp.topMargin = dp(2);
+        subLp.topMargin = dp(1);
         titleCol.addView(mSubtitle, subLp);
 
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        FrameLayout closeBtn = new FrameLayout(activity);
-        GradientDrawable closeBg = new GradientDrawable();
-        closeBg.setShape(GradientDrawable.OVAL);
-        closeBg.setColor(mChipIdle);
-        closeBtn.setBackground(
-                new RippleDrawable(ColorStateList.valueOf(mRipple), closeBg, null));
-        closeBtn.setContentDescription("Close Downloads");
-        closeBtn.setOnClickListener(v -> dismissAnimated());
-        CloseIconView closeIcon = new CloseIconView(activity, mInk);
-        FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER);
-        closeBtn.addView(closeIcon, ciLp);
-        titleRow.addView(closeBtn, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        if (!embedded) {
+            FrameLayout closeBtn = new FrameLayout(activity);
+            GradientDrawable closeBg = new GradientDrawable();
+            closeBg.setShape(GradientDrawable.OVAL);
+            closeBg.setColor(mChipIdle);
+            closeBtn.setBackground(
+                    new RippleDrawable(ColorStateList.valueOf(mRipple), closeBg, null));
+            closeBtn.setContentDescription("Close Downloads");
+            closeBtn.setOnClickListener(v -> dismissAnimated());
+            CloseIconView closeIcon = new CloseIconView(activity, mInk);
+            FrameLayout.LayoutParams ciLp =
+                    new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER);
+            closeBtn.addView(closeIcon, ciLp);
+            titleRow.addView(closeBtn, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        }
 
         headerWrap.addView(titleRow, new LinearLayout.LayoutParams(-1, -2));
 
@@ -336,7 +420,7 @@ public final class BoneDownloadsSheet {
         mFilterRow.setOrientation(LinearLayout.HORIZONTAL);
         mFilterRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams filterLp = new LinearLayout.LayoutParams(-1, -2);
-        filterLp.topMargin = dp(14);
+        filterLp.topMargin = dp(12);
         headerWrap.addView(mFilterRow, filterLp);
 
         mSheet.addView(headerWrap, new LinearLayout.LayoutParams(-1, -2));
@@ -348,44 +432,49 @@ public final class BoneDownloadsSheet {
 
         mContent = new LinearLayout(activity);
         mContent.setOrientation(LinearLayout.VERTICAL);
-        mContent.setPadding(dp(16), dp(4), dp(16), dp(28));
+        mContent.setPadding(embedded ? 0 : dp(16), dp(4), embedded ? 0 : dp(16), dp(28));
         mScroll.addView(mContent, new FrameLayout.LayoutParams(-1, -2));
 
         mSheet.addView(mScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        FrameLayout.LayoutParams sheetLp =
-                new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT);
-        sheetLp.topMargin = dp(44);
-        root.addView(mSheet, sheetLp);
+        if (!embedded && root != null && mDialog != null) {
+            FrameLayout.LayoutParams sheetLp =
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT);
+            sheetLp.topMargin = dp(44);
+            root.addView(mSheet, sheetLp);
 
-        ViewCompat.setOnApplyWindowInsetsListener(
-                root,
-                (v, insets) -> {
-                    int top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top;
-                    int bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
-                    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mSheet.getLayoutParams();
-                    int wantTop = top + dp(12);
-                    if (lp.topMargin != wantTop) {
-                        lp.topMargin = wantTop;
-                        mSheet.setLayoutParams(lp);
-                    }
-                    mBottomInsetPx = bottom;
-                    mContent.setPadding(dp(16), dp(4), dp(16), dp(28) + bottom);
-                    return insets;
-                });
+            ViewCompat.setOnApplyWindowInsetsListener(
+                    root,
+                    (v, insets) -> {
+                        int top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top;
+                        int bottom =
+                                insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
+                        FrameLayout.LayoutParams lp =
+                                (FrameLayout.LayoutParams) mSheet.getLayoutParams();
+                        int wantTop = top + dp(12);
+                        if (lp.topMargin != wantTop) {
+                            lp.topMargin = wantTop;
+                            mSheet.setLayoutParams(lp);
+                        }
+                        mBottomInsetPx = bottom;
+                        mContent.setPadding(dp(16), dp(4), dp(16), dp(28) + bottom);
+                        return insets;
+                    });
 
-        mDialog.setContentView(root);
-        mDialog.setCancelable(true);
-        mDialog.setOnCancelListener(d -> dismissAnimated());
-        mDialog.setOnDismissListener(d -> cleanup());
+            mDialog.setContentView(root);
+            mDialog.setCancelable(true);
+            mDialog.setOnCancelListener(d -> dismissAnimated());
+            mDialog.setOnDismissListener(d -> cleanup());
+        }
 
         rebuildFilterChips(0);
         renderLoadingState();
     }
 
     private void present() {
+        if (mDialog == null || mScrim == null) return;
         connectProvider();
         mDialog.show();
         mSheet.post(
@@ -409,7 +498,10 @@ public final class BoneDownloadsSheet {
             mProvider.addObserver(mObserver);
             mProvider.getAllItems(
                     items -> {
-                        if (mDismissing || !mDialog.isShowing()) return;
+                        if (mDismissing
+                                || (!mEmbedded && (mDialog == null || !mDialog.isShowing()))) {
+                            return;
+                        }
                         mItems.clear();
                         if (items != null) {
                             for (OfflineItem item : items) {
@@ -442,10 +534,14 @@ public final class BoneDownloadsSheet {
     }
 
     private void dismissAnimated() {
+        if (mEmbedded) {
+            if (mEmbeddedOnBack != null) mEmbeddedOnBack.run();
+            return;
+        }
         if (mDismissing) return;
         mDismissing = true;
         float h = Math.max(mSheet.getHeight(), dp(480));
-        mScrim.animate().alpha(0f).setDuration(170).start();
+        if (mScrim != null) mScrim.animate().alpha(0f).setDuration(170).start();
         mSheet.animate()
                 .translationY(h * 0.28f)
                 .alpha(0f)
@@ -464,7 +560,7 @@ public final class BoneDownloadsSheet {
     private void dismissImmediate() {
         mDismissing = true;
         cleanup();
-        if (mDialog.isShowing()) {
+        if (mDialog != null && mDialog.isShowing()) {
             try {
                 mDialog.dismiss();
             } catch (Throwable ignored) {
@@ -499,7 +595,7 @@ public final class BoneDownloadsSheet {
                                     float clamped = Math.max(0f, dy);
                                     mSheet.setTranslationY(clamped);
                                     float frac = Math.min(1f, clamped / Math.max(1f, mSheet.getHeight() * 0.6f));
-                                    mScrim.setAlpha(1f - frac * 0.8f);
+                                    if (mScrim != null) mScrim.setAlpha(1f - frac * 0.8f);
                                 }
                                 return true;
                             }
@@ -522,7 +618,9 @@ public final class BoneDownloadsSheet {
                                                 .setDuration(180)
                                                 .setInterpolator(new DecelerateInterpolator())
                                                 .start();
-                                        mScrim.animate().alpha(1f).setDuration(180).start();
+                                        if (mScrim != null) {
+                                            mScrim.animate().alpha(1f).setDuration(180).start();
+                                        }
                                     }
                                     mDragging = false;
                                     return true;
@@ -1427,6 +1525,28 @@ public final class BoneDownloadsSheet {
     }
 
     /** Crisp 2px-stroke close 'X' icon. */
+    private static final class BackIconView extends View {
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        BackIconView(Context context, int color) {
+            super(context);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeCap(Paint.Cap.ROUND);
+            mPaint.setStrokeJoin(Paint.Join.ROUND);
+            mPaint.setStrokeWidth(1.9f * context.getResources().getDisplayMetrics().density);
+            mPaint.setColor(color);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float cy = h * 0.5f;
+            canvas.drawLine(w * 0.62f, h * 0.22f, w * 0.34f, cy, mPaint);
+            canvas.drawLine(w * 0.34f, cy, w * 0.62f, h * 0.78f, mPaint);
+        }
+    }
+
     private static final class CloseIconView extends View {
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 

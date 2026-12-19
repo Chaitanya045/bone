@@ -91,6 +91,8 @@ public final class BoneBrowser {
     private @Nullable GestureListenerManager mScrollManager;
     private boolean mSwitcherStatusDark;
     private int mLastPreviewTabId = Tab.INVALID_TAB_ID;
+    private int mLastSlideIncomingId = Tab.INVALID_TAB_ID;
+    private BoneDockView.@Nullable TabPreview mLastSlidePreview;
     private final Runnable mPinsListener = this::onPinsChanged;
     private final Runnable mAccentListener = this::onAccentChanged;
 
@@ -291,19 +293,7 @@ public final class BoneBrowser {
                                 if (from == TabModel.INVALID_TAB_INDEX) return null;
                                 int to = from + indexDelta;
                                 if (to < 0 || to >= model.getCount()) return null;
-                                Tab tab = model.getTabAt(to);
-                                if (tab == null || tab.isClosing()) return null;
-                                String lbl = labelForTab(tab);
-                                int sec =
-                                        lbl.isEmpty()
-                                                ? BoneChromeView.SECURITY_OK
-                                                : pillSecurity(tab);
-                                return new BoneDockView.TabPreview(
-                                        lbl,
-                                        true,
-                                        sec,
-                                        isSiteAdShieldActive(tab),
-                                        BonePinStore.isTabPinned(tab));
+                                return tabPreviewFor(model.getTabAt(to));
                             }
 
                             @Override
@@ -645,14 +635,52 @@ public final class BoneBrowser {
         }
     }
 
+    private BoneDockView.@Nullable TabPreview tabPreviewFor(@Nullable Tab tab) {
+        if (tab == null || tab.isDestroyed() || tab.isClosing()) return null;
+        String lbl = labelForTab(tab);
+        int sec = lbl.isEmpty() ? BoneChromeView.SECURITY_OK : pillSecurity(tab);
+        return new BoneDockView.TabPreview(
+                lbl,
+                true,
+                sec,
+                isSiteAdShieldActive(tab),
+                BonePinStore.isTabPinned(tab));
+    }
+
     private void onSwitcherProgress(float sw) {
-        int previewId = BoneSwitcherLayout.previewTabId(mLayouts);
+        BoneSwitcherLayout.DomainSlide slide = BoneSwitcherLayout.domainSlide(mLayouts);
+        int previewId = slide != null ? slide.baseTabId : Tab.INVALID_TAB_ID;
         if (previewId != mLastPreviewTabId) {
             mLastPreviewTabId = previewId;
             syncDockTheme();
             updateChrome();
         }
-        if (mChromeView != null) mChromeView.setSwitcherProgress(sw);
+        if (mChromeView != null) {
+            if (slide != null) {
+                BoneDockView.TabPreview incoming = null;
+                if (slide.incomingTabId != Tab.INVALID_TAB_ID
+                        && mActivity.areTabModelsInitialized()) {
+                    if (slide.incomingTabId != mLastSlideIncomingId || mLastSlidePreview == null) {
+                        mLastSlideIncomingId = slide.incomingTabId;
+                        mLastSlidePreview =
+                                tabPreviewFor(
+                                        mActivity
+                                                .getTabModelSelector()
+                                                .getTabById(slide.incomingTabId));
+                    }
+                    incoming = mLastSlidePreview;
+                } else {
+                    mLastSlideIncomingId = Tab.INVALID_TAB_ID;
+                    mLastSlidePreview = null;
+                }
+                mChromeView.setSwitcherDomainSlide(slide.progress, incoming);
+            } else {
+                mLastSlideIncomingId = Tab.INVALID_TAB_ID;
+                mLastSlidePreview = null;
+                mChromeView.clearSwitcherDomainSlide();
+            }
+            mChromeView.setSwitcherProgress(sw);
+        }
         setSwitcherStatusBar(sw > 0.35f);
     }
 

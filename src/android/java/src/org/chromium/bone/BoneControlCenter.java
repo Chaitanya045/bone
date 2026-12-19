@@ -29,6 +29,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -42,12 +43,14 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
@@ -97,6 +100,19 @@ final class BoneControlCenter {
         default void onDismissed() {}
     }
 
+    /** Embeddable sub-page (History, Downloads) that slides horizontally inside the same sheet. */
+    interface SubPage {
+        View view();
+
+        ScrollView scrollView();
+
+        void setBottomPadding(int px);
+
+        default void hideKeyboard() {}
+
+        void destroy();
+    }
+
     private final ChromeActivity mActivity;
     private final @Nullable Tab mTab;
     private final Host mHost;
@@ -117,11 +133,15 @@ final class BoneControlCenter {
     private final Dialog mDialog;
     private final View mScrim;
     private final DragSheet mSheet;
+    private final FrameLayout mPageViewport;
     private final ScrollView mBodyScroll;
     private final LinearLayout mBody;
     private final LinearLayout mExtraWrap;
     private int mExtraHeightPx;
     private boolean mExpanded;
+    private @Nullable SubPage mActiveSubPage;
+    private boolean mSubPageAnimating;
+    private int mImeBottomPx;
     private @Nullable TextView mHeaderSubtitle;
     private @Nullable String mHeaderBaseSubtitle;
     private final Runnable mRestoreSubtitle = this::restoreHeaderSubtitle;
@@ -234,13 +254,18 @@ final class BoneControlCenter {
         handleLp.bottomMargin = dp(6);
         mSheet.addView(handleHit, handleLp);
 
+        mPageViewport = new FrameLayout(activity);
+        mPageViewport.setClipChildren(true);
+        mPageViewport.setClipToPadding(true);
+
         mBodyScroll = new ScrollView(activity);
         mBodyScroll.setVerticalScrollBarEnabled(false);
         mBodyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         mBody = new LinearLayout(activity);
         mBody.setOrientation(LinearLayout.VERTICAL);
         mBodyScroll.addView(mBody, new FrameLayout.LayoutParams(-1, -2));
-        mSheet.addView(mBodyScroll, new LinearLayout.LayoutParams(-1, -2));
+        mPageViewport.addView(mBodyScroll, new FrameLayout.LayoutParams(-1, -2));
+        mSheet.addView(mPageViewport, new LinearLayout.LayoutParams(-1, -2));
 
         // 1. Page Header: favicon + domain + title + Copy + Share.
         LinearLayout header = buildHeader(activity, tab, hasWebPage);
@@ -317,13 +342,15 @@ final class BoneControlCenter {
                         SheetIcon.HISTORY,
                         "History",
                         true,
-                        () -> BoneHistorySheet.show(mActivity, resolveProfile(mActivity, mTab))));
+                        false,
+                        this::openHistorySubPage));
         rows.add(
                 new RowSpec(
                         SheetIcon.DOWNLOADS,
                         "Downloads",
                         true,
-                        () -> BoneDownloadsSheet.show(mActivity, resolveProfile(mActivity, mTab))));
+                        false,
+                        this::openDownloadsSubPage));
         rows.add(
                 new RowSpec(
                         SheetIcon.SETTINGS,
@@ -356,12 +383,6 @@ final class BoneControlCenter {
                                 if (!tab.isDestroyed()) tab.reload();
                             }));
         }
-        extraRows.add(
-                new RowSpec(
-                        SheetIcon.TRASH,
-                        "Clear Browsing Data",
-                        true,
-                        () -> mActivity.onOptionsItemSelected(R.id.quick_delete_menu_id, null)));
 
         mExtraWrap = new LinearLayout(activity);
         mExtraWrap.setOrientation(LinearLayout.VERTICAL);
@@ -389,40 +410,70 @@ final class BoneControlCenter {
         root.setOnApplyWindowInsetsListener(
                 (v, insets) -> {
                     var nav = insets.getInsets(WindowInsets.Type.navigationBars());
+                    var ime = insets.getInsets(WindowInsets.Type.ime());
                     var status = insets.getInsets(WindowInsets.Type.statusBars());
                     var cutout = insets.getInsets(WindowInsets.Type.displayCutout());
                     int sideL = Math.max(nav.left, cutout.left);
                     int sideR = Math.max(nav.right, cutout.right);
                     int top = Math.max(status.top, cutout.top) + dp(24);
                     mNavBottomPx = Math.max(nav.bottom, cutout.bottom);
+                    mImeBottomPx = ime.bottom;
                     int screenW = activity.getResources().getDisplayMetrics().widthPixels;
                     int targetW =
                             screenW > dp(560) ? dp(460) : ViewGroup.LayoutParams.MATCH_PARENT;
                     FrameLayout.LayoutParams lp =
                             (FrameLayout.LayoutParams) mSheet.getLayoutParams();
-                    if (lp.width != targetW || lp.topMargin != top) {
+                    int bottomMargin = Math.max(0, mImeBottomPx - mNavBottomPx);
+                    if (lp.width != targetW || lp.topMargin != top || lp.bottomMargin != bottomMargin) {
                         lp.width = targetW;
                         lp.leftMargin = 0;
                         lp.rightMargin = 0;
                         lp.topMargin = top;
-                        lp.bottomMargin = 0;
+                        lp.bottomMargin = bottomMargin;
                         mSheet.setLayoutParams(lp);
                     }
                     int padL = targetW == ViewGroup.LayoutParams.MATCH_PARENT ? dp(16) + sideL : dp(16);
                     int padR = targetW == ViewGroup.LayoutParams.MATCH_PARENT ? dp(16) + sideR : dp(16);
                     mSheet.setPadding(padL, dp(10), padR, dp(18) + mNavBottomPx);
+                    updateSubPageBottomPadding();
                     return insets;
                 });
 
-        mDialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
+        mDialog =
+                new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar) {
+                    @Override
+                    public void onBackPressed() {
+                        if (mActiveSubPage != null) {
+                            popSubPage();
+                        } else {
+                            animateDismiss(null);
+                        }
+                    }
+                };
         mDialog.setContentView(root);
         mDialog.setCancelable(true);
         mDialog.setCanceledOnTouchOutside(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            mDialog.getOnBackInvokedDispatcher()
+                    .registerOnBackInvokedCallback(
+                            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                            () -> {
+                                if (mActiveSubPage != null) {
+                                    popSubPage();
+                                } else {
+                                    animateDismiss(null);
+                                }
+                            });
+        }
         mDialog.setOnCancelListener(d -> mDismissing = true);
         mDialog.setOnDismissListener(
                 d -> {
                     stopSheetSpring();
                     mSheet.removeCallbacks(mRestoreSubtitle);
+                    if (mActiveSubPage != null) {
+                        mActiveSubPage.destroy();
+                        mActiveSubPage = null;
+                    }
                     mHost.onDismissed();
                 });
         Window window = mDialog.getWindow();
@@ -436,6 +487,7 @@ final class BoneControlCenter {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.setDecorFitsSystemWindows(false);
             window.setNavigationBarContrastEnforced(false);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
             WindowManager.LayoutParams attrs = window.getAttributes();
             attrs.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
@@ -600,12 +652,18 @@ final class BoneControlCenter {
         final int icon;
         final String label;
         final boolean chevron;
+        final boolean dismissOnTap;
         final Runnable action;
 
         RowSpec(int icon, String label, boolean chevron, Runnable action) {
+            this(icon, label, chevron, true, action);
+        }
+
+        RowSpec(int icon, String label, boolean chevron, boolean dismissOnTap, Runnable action) {
             this.icon = icon;
             this.label = label;
             this.chevron = chevron;
+            this.dismissOnTap = dismissOnTap;
             this.action = action;
         }
     }
@@ -639,7 +697,11 @@ final class BoneControlCenter {
             row.setOnClickListener(
                     v -> {
                         BoneHaptics.tick(v);
-                        animateDismiss(spec.action);
+                        if (spec.dismissOnTap) {
+                            animateDismiss(spec.action);
+                        } else {
+                            spec.action.run();
+                        }
                     });
 
             ImageView iv = new ImageView(context);
@@ -927,6 +989,7 @@ final class BoneControlCenter {
 
     private void animateDismiss(@Nullable Runnable after) {
         if (mDismissing) return;
+        if (mActiveSubPage != null) mActiveSubPage.hideKeyboard();
         mDismissing = true;
         mDismissPending = true;
         mAfterDismiss = after;
@@ -938,6 +1001,7 @@ final class BoneControlCenter {
 
     private void animateDismissWithVelocity(float vyPx) {
         if (mDismissing) return;
+        if (mActiveSubPage != null) mActiveSubPage.hideKeyboard();
         mDismissing = true;
         mDismissPending = true;
         mAfterDismiss = null;
@@ -992,6 +1056,118 @@ final class BoneControlCenter {
         }
     }
 
+    private void openHistorySubPage() {
+        SubPage page =
+                BoneHistorySheet.createEmbedded(
+                        mActivity,
+                        resolveProfile(mActivity, mTab),
+                        this::popSubPage,
+                        this::animateDismiss);
+        if (page != null) pushSubPage(page);
+    }
+
+    private void openDownloadsSubPage() {
+        SubPage page =
+                BoneDownloadsSheet.createEmbedded(
+                        mActivity,
+                        resolveProfile(mActivity, mTab),
+                        this::popSubPage,
+                        this::animateDismiss);
+        pushSubPage(page);
+    }
+
+    private void pushSubPage(SubPage page) {
+        if (mDismissing || mSubPageAnimating) return;
+        if (mActiveSubPage != null) {
+            mPageViewport.removeView(mActiveSubPage.view());
+            mActiveSubPage.destroy();
+            mActiveSubPage = null;
+        }
+        mActiveSubPage = page;
+        mSubPageAnimating = true;
+
+        View subView = page.view();
+        int viewportH = Math.max(mPageViewport.getHeight(), mBodyScroll.getHeight());
+        FrameLayout.LayoutParams lp =
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        viewportH > 0 ? viewportH : ViewGroup.LayoutParams.MATCH_PARENT);
+        mPageViewport.addView(subView, lp);
+        updateSubPageBottomPadding();
+
+        float w = Math.max(mPageViewport.getWidth(), dp(320));
+        PathInterpolator ease = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+
+        mBodyScroll.animate().cancel();
+        mBodyScroll
+                .animate()
+                .translationX(-w * 0.28f)
+                .alpha(0f)
+                .setDuration(240)
+                .setInterpolator(ease)
+                .withEndAction(
+                        () -> {
+                            if (mActiveSubPage == page) {
+                                mBodyScroll.setVisibility(View.INVISIBLE);
+                            }
+                        })
+                .start();
+
+        subView.setTranslationX(w);
+        subView.setAlpha(0.35f);
+        subView.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(240)
+                .setInterpolator(ease)
+                .withEndAction(() -> mSubPageAnimating = false)
+                .start();
+    }
+
+    private void popSubPage() {
+        SubPage outgoing = mActiveSubPage;
+        if (outgoing == null || mSubPageAnimating) return;
+        mActiveSubPage = null;
+        mSubPageAnimating = true;
+        outgoing.hideKeyboard();
+
+        View subView = outgoing.view();
+        float w = Math.max(mPageViewport.getWidth(), dp(320));
+        PathInterpolator ease = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+
+        mBodyScroll.animate().cancel();
+        mBodyScroll.setVisibility(View.VISIBLE);
+        mBodyScroll.setTranslationX(-w * 0.28f);
+        mBodyScroll.setAlpha(0f);
+        mBodyScroll
+                .animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(220)
+                .setInterpolator(ease)
+                .start();
+
+        subView.animate().cancel();
+        subView.animate()
+                .translationX(w)
+                .alpha(0f)
+                .setDuration(220)
+                .setInterpolator(ease)
+                .withEndAction(
+                        () -> {
+                            mPageViewport.removeView(subView);
+                            outgoing.destroy();
+                            mSubPageAnimating = false;
+                        })
+                .start();
+    }
+
+    private void updateSubPageBottomPadding() {
+        if (mActiveSubPage == null) return;
+        int hiddenBottom = Math.max(0, Math.round(mSheet.getTranslationY()));
+        mActiveSubPage.setBottomPadding(dp(20) + hiddenBottom);
+    }
+
     private void applySheetPose() {
         float y = mSheetY.x;
         float maxExpand = mExtraHeightPx;
@@ -1005,6 +1181,7 @@ final class BoneControlCenter {
             visualOffset = y;
         }
         mSheet.setTranslationY(maxExpand + visualOffset);
+        updateSubPageBottomPadding();
 
         float expandProgress =
                 maxExpand > 0f ? Math.max(0f, Math.min(1f, -visualOffset / maxExpand)) : 0f;
@@ -1163,14 +1340,17 @@ final class BoneControlCenter {
             if (action == MotionEvent.ACTION_MOVE && !mDragging) {
                 float dx = e.getRawX() - mDownX;
                 float dy = e.getRawY() - mDownY;
-                boolean canScrollUp = mBodyScroll != null && mBodyScroll.canScrollVertically(-1);
+                ScrollView activeScroll =
+                        mActiveSubPage != null ? mActiveSubPage.scrollView() : mBodyScroll;
+                boolean canScrollUp = activeScroll != null && activeScroll.canScrollVertically(-1);
+                boolean canScrollDown = activeScroll != null && activeScroll.canScrollVertically(1);
                 boolean vertical = Math.abs(dy) > mSlop && Math.abs(dy) > Math.abs(dx) * 1.1f;
                 if (vertical
                         && ((dy > 0 && !canScrollUp)
                                 || (dy < 0
-                                        && !canScrollUp
-                                        && mBodyScroll != null
-                                        && !mBodyScroll.canScrollVertically(1)))) {
+                                        && ((!mExpanded && mExtraHeightPx > 0)
+                                                || (!canScrollUp && !canScrollDown))))) {
+                    if (mActiveSubPage != null) mActiveSubPage.hideKeyboard();
                     beginDrag(e);
                     return true;
                 }

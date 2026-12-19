@@ -322,24 +322,71 @@ public class BoneSwitcherLayout extends Layout {
     }
 
     /**
-     * Returns the tab ID of the card currently focused (or opening) in the switcher so the bottom
-     * browsing dock displays the incoming tab's URL, pin state, and theme immediately as a card is
-     * dragged down into fullscreen — never flashing the previous tab's URL first.
+     * Continuous horizontal domain-slide snapshot while the switcher is active (especially during a
+     * slightly-up + sideways 2D swipe on the bottom bar), letting {@link BoneDockView} slide the
+     * domain pill 1:1 with the finger across tab boundaries instead of snapping at the midpoint.
      */
-    static int previewTabId(LayoutManagerImpl manager) {
+    static final class DomainSlide {
+        final int baseTabId;
+        final int incomingTabId;
+        final float progress;
+
+        DomainSlide(int baseTabId, int incomingTabId, float progress) {
+            this.baseTabId = baseTabId;
+            this.incomingTabId = incomingTabId;
+            this.progress = progress;
+        }
+    }
+
+    static @Nullable DomainSlide domainSlide(LayoutManagerImpl manager) {
         WeakReference<BoneSwitcherLayout> ref = sByManager.get(manager);
         BoneSwitcherLayout layout = ref != null ? ref.get() : null;
         if (layout == null
                 || !layout.isActive()
                 || layout.mBucket == BUCKET_CLOSED
                 || layout.mCards.isEmpty()) {
-            return Tab.INVALID_TAB_ID;
+            return null;
         }
-        if (layout.mOpenTabId != Tab.INVALID_TAB_ID) {
-            return layout.mOpenTabId;
+        int n = layout.mCards.size();
+        float pos = layout.mPos.x;
+        if (layout.mOpenTabId != Tab.INVALID_TAB_ID && layout.mBarMode == MODE_NONE) {
+            int openIdx = layout.indexOfTab(layout.mOpenTabId);
+            if (openIdx < 0 || Math.abs(pos - openIdx) < 0.02f) {
+                return new DomainSlide(layout.mOpenTabId, Tab.INVALID_TAB_ID, 0f);
+            }
         }
-        int idx = Math.max(0, Math.min(layout.mCards.size() - 1, Math.round(layout.mPos.x)));
-        return layout.mCards.get(idx).tabId;
+        if (pos < 0f) {
+            return new DomainSlide(
+                    layout.mCards.get(0).tabId,
+                    Tab.INVALID_TAB_ID,
+                    clamp(-pos, 0f, 1f));
+        }
+        if (pos > n - 1) {
+            return new DomainSlide(
+                    layout.mCards.get(n - 1).tabId,
+                    Tab.INVALID_TAB_ID,
+                    -clamp(pos - (n - 1), 0f, 1f));
+        }
+        int floorIdx = Math.max(0, Math.min(n - 1, (int) Math.floor(pos)));
+        float frac = pos - floorIdx;
+        if (frac < 0.002f || floorIdx + 1 >= n) {
+            return new DomainSlide(layout.mCards.get(floorIdx).tabId, Tab.INVALID_TAB_ID, 0f);
+        }
+        return new DomainSlide(
+                layout.mCards.get(floorIdx).tabId,
+                layout.mCards.get(floorIdx + 1).tabId,
+                -frac);
+    }
+
+    /**
+     * Returns the tab ID of the card currently focused (or opening) in the switcher so the bottom
+     * browsing dock displays the incoming tab's URL, pin state, and theme immediately as a card is
+     * dragged down into fullscreen — never flashing the previous tab's URL first.
+     */
+    static int previewTabId(LayoutManagerImpl manager) {
+        DomainSlide slide = domainSlide(manager);
+        if (slide != null) return slide.baseTabId;
+        return Tab.INVALID_TAB_ID;
     }
 
     static void closeToCenteredCard(LayoutManagerImpl manager) {
@@ -1542,10 +1589,11 @@ public class BoneSwitcherLayout extends Layout {
                         else BoneHaptics.disarmed(hapticView());
                     }
                 } else {
-                    // Normal switcher lift + fluid up-then-sideways scrub. Apply a small 16dp
-                    // horizontal deadzone so natural thumb curve on a straight-up lift never
-                    // wobbles the card sideways.
-                    float deadzone = 16f * mDpToPx;
+                    // Normal switcher lift + fluid up-then-sideways scrub. Use a light 6dp
+                    // horizontal deadzone while near the bottom bar so slight-up + sideways tab
+                    // switching tracks the finger immediately, widening to 16dp higher up so
+                    // straight-up close lifts never wobble sideways.
+                    float deadzone = (mSw.x < 0.35f ? 6f : 16f) * mDpToPx;
                     float effTx =
                             Math.abs(tx) <= deadzone
                                     ? 0f
