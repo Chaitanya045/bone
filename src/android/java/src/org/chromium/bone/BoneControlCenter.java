@@ -4,6 +4,9 @@
 
 package org.chromium.bone;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
@@ -13,7 +16,6 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -23,7 +25,6 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -39,13 +40,13 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -62,7 +63,6 @@ import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
 import org.chromium.chrome.browser.share.ShareDelegate;
 import org.chromium.chrome.browser.tab.Tab;
-import org.chromium.chrome.browser.tab.TabFavicon;
 import org.chromium.chrome.browser.tab.TabUtils;
 import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
 import org.chromium.components.content_settings.ContentSetting;
@@ -93,7 +93,17 @@ import java.util.Set;
 @NullMarked
 final class BoneControlCenter {
     interface Host {
+        void onDockHandoff(boolean takenOver);
+
         void onPinsChanged();
+
+        default void onTabs() {}
+
+        default void onDomainTap() {}
+
+        default void onNav() {}
+
+        default void onPlus() {}
 
         default void onScanQr() {}
 
@@ -115,6 +125,9 @@ final class BoneControlCenter {
 
     private final ChromeActivity mActivity;
     private final @Nullable Tab mTab;
+    private final @Nullable BoneDockView mSourceDock;
+    private final int mSourceDockScreenY;
+    private final boolean mHasSourceDockY;
     private final Host mHost;
     private final float mDp;
     private final boolean mDark;
@@ -130,21 +143,31 @@ final class BoneControlCenter {
     private final int mDivider;
     private final int mRipple;
 
+    private final FrameLayout mRoot;
     private final Dialog mDialog;
     private final View mScrim;
     private final DragSheet mSheet;
-    private final FrameLayout mPageViewport;
+    private final GradientDrawable mSheetBgDrawable;
+    private final FrameLayout mHandleHit;
+    private final PageViewport mPageViewport;
     private final ScrollView mBodyScroll;
     private final LinearLayout mBody;
+    private final BoneDockView mHomeDock;
+    private final LinearLayout mHomeContent;
     private final LinearLayout mExtraWrap;
     private int mExtraHeightPx;
     private boolean mExpanded;
+    private boolean mDockHandedOff;
+    private int mSidePadL;
+    private int mSidePadR;
     private @Nullable SubPage mActiveSubPage;
-    private boolean mSubPageAnimating;
+    private @Nullable ValueAnimator mSubPageAnim;
+    private float mSubPageProgress;
+    private boolean mSubPageClosing;
     private int mImeBottomPx;
-    private @Nullable TextView mHeaderSubtitle;
-    private @Nullable String mHeaderBaseSubtitle;
-    private final Runnable mRestoreSubtitle = this::restoreHeaderSubtitle;
+    private @Nullable TextView mCopyPillLabel;
+    private final Runnable mRestoreCopyLabel = this::restoreCopyPillLabel;
+    private final int[] mScreenLoc = new int[2];
 
     private final BoneSpring mSheetY = new BoneSpring(0f, 0.5f);
     private final Runnable mSpringFrame = this::stepSheetSpring;
@@ -161,16 +184,32 @@ final class BoneControlCenter {
     private @Nullable QuickToggle mPinToggle;
 
     static @Nullable BoneControlCenter show(
-            ChromeActivity activity, @Nullable Tab tab, Host host) {
+            ChromeActivity activity,
+            @Nullable Tab tab,
+            @Nullable BoneDockView sourceDock,
+            Host host) {
         if (activity.isFinishing() || activity.isDestroyed()) return null;
-        BoneControlCenter sheet = new BoneControlCenter(activity, tab, host);
+        BoneControlCenter sheet = new BoneControlCenter(activity, tab, sourceDock, host);
         sheet.present();
         return sheet;
     }
 
-    private BoneControlCenter(ChromeActivity activity, @Nullable Tab tab, Host host) {
+    private BoneControlCenter(
+            ChromeActivity activity,
+            @Nullable Tab tab,
+            @Nullable BoneDockView sourceDock,
+            Host host) {
         mActivity = activity;
         mTab = tab;
+        mSourceDock = sourceDock;
+        if (sourceDock != null && sourceDock.getHeight() > 0 && sourceDock.isAttachedToWindow()) {
+            sourceDock.getLocationOnScreen(mScreenLoc);
+            mSourceDockScreenY = mScreenLoc[1];
+            mHasSourceDockY = true;
+        } else {
+            mSourceDockScreenY = 0;
+            mHasSourceDockY = false;
+        }
         mHost = host;
         mDp = activity.getResources().getDisplayMetrics().density;
         mIncognito = tab != null && !tab.isDestroyed() && tab.isIncognitoBranded();
@@ -219,26 +258,26 @@ final class BoneControlCenter {
                         && !UrlUtilities.isNtpUrl(tab.getUrl());
         Profile profile = resolveProfile(activity, tab);
 
-        FrameLayout root = new FrameLayout(activity);
-        root.setClipChildren(false);
-        root.setClipToPadding(false);
+        mRoot = new FrameLayout(activity);
+        mRoot.setClipChildren(false);
+        mRoot.setClipToPadding(false);
 
         mScrim = new View(activity);
         mScrim.setBackgroundColor(mDark ? 0x7A000000 : 0x52000000);
         mScrim.setAlpha(0f);
         mScrim.setOnClickListener(v -> animateDismiss(null));
-        root.addView(mScrim, new FrameLayout.LayoutParams(-1, -1));
+        mRoot.addView(mScrim, new FrameLayout.LayoutParams(-1, -1));
 
         mSheet = new DragSheet(activity);
         mSheet.setOrientation(LinearLayout.VERTICAL);
         mSheet.setClickable(true);
-        applySheetSurface(mSheet);
-        mSheet.setPadding(dp(16), dp(10), dp(16), dp(20));
+        mSheetBgDrawable = applySheetSurface(mSheet);
+        mSheet.setPadding(0, 0, 0, 0);
 
         // Subtle interactive drag handle (tap toggles expanded drawer, drag up/down tracks 1:1).
-        FrameLayout handleHit = new FrameLayout(activity);
-        handleHit.setContentDescription("Expand or collapse menu");
-        handleHit.setOnClickListener(
+        mHandleHit = new FrameLayout(activity);
+        mHandleHit.setContentDescription("Expand or collapse menu");
+        mHandleHit.setOnClickListener(
                 v -> {
                     BoneHaptics.tick(v);
                     toggleExpanded();
@@ -248,30 +287,113 @@ final class BoneControlCenter {
         handleBg.setCornerRadius(dp(2));
         handleBg.setColor(mHandleColor);
         handle.setBackground(handleBg);
-        handleHit.addView(handle, new FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(96), dp(22));
+        mHandleHit.addView(handle, new FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(96), dp(18));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = dp(6);
-        mSheet.addView(handleHit, handleLp);
+        mSheet.addView(mHandleHit, handleLp);
 
-        mPageViewport = new FrameLayout(activity);
+        mPageViewport = new PageViewport(activity);
         mPageViewport.setClipChildren(true);
         mPageViewport.setClipToPadding(true);
 
         mBodyScroll = new ScrollView(activity);
         mBodyScroll.setVerticalScrollBarEnabled(false);
         mBodyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        mBodyScroll.setClipChildren(false);
+        mBodyScroll.setClipToPadding(false);
         mBody = new LinearLayout(activity);
         mBody.setOrientation(LinearLayout.VERTICAL);
+        mBody.setClipChildren(false);
+        mBody.setClipToPadding(false);
+        mBody.setPadding(0, dp(6), 0, dp(18));
         mBodyScroll.addView(mBody, new FrameLayout.LayoutParams(-1, -2));
         mPageViewport.addView(mBodyScroll, new FrameLayout.LayoutParams(-1, -2));
         mSheet.addView(mPageViewport, new LinearLayout.LayoutParams(-1, -2));
 
-        // 1. Page Header: favicon + domain + title + Copy + Share.
-        LinearLayout header = buildHeader(activity, tab, hasWebPage);
-        LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(-1, -2);
-        headLp.bottomMargin = dp(16);
-        mBody.addView(header, headLp);
+        // 1. Live bottom bar riding directly on top of the Control Center Home page (pixel-matched
+        // to the browsing dock; slides cleanly off-left with Home when opening History/Downloads).
+        mHomeDock =
+                new BoneDockView(
+                        activity,
+                        new BoneDockView.Listener() {
+                            @Override
+                            public void onTabs() {
+                                if (mDismissing || mActiveSubPage != null) return;
+                                animateDismiss(mHost::onTabs);
+                            }
+
+                            @Override
+                            public boolean onTabsLongPress(View anchor) {
+                                return false;
+                            }
+
+                            @Override
+                            public void onDomainTap() {
+                                if (mDismissing || mActiveSubPage != null) return;
+                                animateDismiss(mHost::onDomainTap);
+                            }
+
+                            @Override
+                            public boolean onDomainLongPress(View anchor) {
+                                if (mDismissing || mActiveSubPage != null || !hasWebPage) {
+                                    return false;
+                                }
+                                BoneHaptics.tick(anchor);
+                                Clipboard.getInstance().copyUrlToClipboard(tab.getUrl());
+                                flashCopyPill();
+                                return true;
+                            }
+
+                            @Override
+                            public void onNav() {
+                                if (mDismissing || mActiveSubPage != null) return;
+                                animateDismiss(mHost::onNav);
+                            }
+
+                            @Override
+                            public boolean onNavLongPress(View anchor) {
+                                return false;
+                            }
+
+                            @Override
+                            public void onMenu(View anchor) {
+                                if (mDismissing || mActiveSubPage != null) return;
+                                animateDismiss(null);
+                            }
+
+                            @Override
+                            public boolean onMenuLongPress(View anchor) {
+                                return false;
+                            }
+
+                            @Override
+                            public void onPlus() {
+                                if (mDismissing || mActiveSubPage != null) return;
+                                animateDismiss(mHost::onPlus);
+                            }
+
+                            @Override
+                            public boolean onPlusLongPress(View anchor) {
+                                return false;
+                            }
+
+                            @Override
+                            public void onScan() {}
+                        });
+        if (mSourceDock != null) {
+            mHomeDock.copyStateFrom(mSourceDock);
+        }
+        LinearLayout.LayoutParams dockLp =
+                new LinearLayout.LayoutParams(-1, dp(BoneBar.PILL_DP));
+        dockLp.leftMargin = dp(12);
+        dockLp.rightMargin = dp(12);
+        dockLp.bottomMargin = dp(14);
+        mBody.addView(mHomeDock, dockLp);
+
+        mHomeContent = new LinearLayout(activity);
+        mHomeContent.setOrientation(LinearLayout.VERTICAL);
+        mHomeContent.setPadding(dp(16), 0, dp(16), 0);
+        mBody.addView(mHomeContent, new LinearLayout.LayoutParams(-1, -2));
 
         // 2. Uniform 1x4 Quick Toggles Row: Shield | Darken | Desktop | Pin.
         LinearLayout toggleRow = new LinearLayout(activity);
@@ -312,8 +434,16 @@ final class BoneControlCenter {
             toggleRow.addView(toggles[i].root, tlp);
         }
         LinearLayout.LayoutParams toggleRowLp = new LinearLayout.LayoutParams(-1, -2);
-        toggleRowLp.bottomMargin = dp(14);
-        mBody.addView(toggleRow, toggleRowLp);
+        toggleRowLp.bottomMargin = dp(12);
+        mHomeContent.addView(toggleRow, toggleRowLp);
+
+        // 2b. Compact 2-up Copy Link | Share row (replaces the old duplicate domain header).
+        if (hasWebPage && tab != null) {
+            LinearLayout quickActions = buildQuickActionRow(activity, tab);
+            LinearLayout.LayoutParams qaLp = new LinearLayout.LayoutParams(-1, -2);
+            qaLp.bottomMargin = dp(12);
+            mHomeContent.addView(quickActions, qaLp);
+        }
 
         syncToggles();
 
@@ -360,7 +490,8 @@ final class BoneControlCenter {
                                 SettingsNavigationFactory.createSettingsNavigation()
                                         .startSettings(mActivity)));
 
-        mBody.addView(buildGroupedList(activity, rows), new LinearLayout.LayoutParams(-1, -2));
+        mHomeContent.addView(
+                buildGroupedList(activity, rows), new LinearLayout.LayoutParams(-1, -2));
 
         // 4. Pull-up Expanded Drawer: additional tools revealed 1:1 when dragging upward.
         List<RowSpec> extraRows = new ArrayList<>();
@@ -390,24 +521,27 @@ final class BoneControlCenter {
         mExtraWrap.setAlpha(0f);
         mExtraWrap.addView(
                 buildGroupedList(activity, extraRows), new LinearLayout.LayoutParams(-1, -2));
-        mBody.addView(mExtraWrap, new LinearLayout.LayoutParams(-1, -2));
-        mExtraWrap.addOnLayoutChangeListener(
+        mHomeContent.addView(mExtraWrap, new LinearLayout.LayoutParams(-1, -2));
+        View.OnLayoutChangeListener relayoutPose =
                 (v, l, t, r, b, ol, ot, or, ob) -> {
-                    int h = b - t;
-                    if (h > 0 && h != mExtraHeightPx) {
-                        mExtraHeightPx = h;
-                        applySheetPose();
-                    }
-                });
+                    int eh = mExtraWrap.getHeight();
+                    if (eh > 0) mExtraHeightPx = eh;
+                    if (mDockHandedOff) applySheetPose();
+                };
+        mExtraWrap.addOnLayoutChangeListener(relayoutPose);
+        mBody.addOnLayoutChangeListener(relayoutPose);
+        mSheet.addOnLayoutChangeListener(relayoutPose);
 
         FrameLayout.LayoutParams cardLp =
                 new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        root.addView(mSheet, cardLp);
+        mRoot.addView(mSheet, cardLp);
 
-        root.setOnApplyWindowInsetsListener(
+        mSidePadL = dp(16);
+        mSidePadR = dp(16);
+        mRoot.setOnApplyWindowInsetsListener(
                 (v, insets) -> {
                     var nav = insets.getInsets(WindowInsets.Type.navigationBars());
                     var ime = insets.getInsets(WindowInsets.Type.ime());
@@ -424,7 +558,9 @@ final class BoneControlCenter {
                     FrameLayout.LayoutParams lp =
                             (FrameLayout.LayoutParams) mSheet.getLayoutParams();
                     int bottomMargin = Math.max(0, mImeBottomPx - mNavBottomPx);
-                    if (lp.width != targetW || lp.topMargin != top || lp.bottomMargin != bottomMargin) {
+                    if (lp.width != targetW
+                            || lp.topMargin != top
+                            || lp.bottomMargin != bottomMargin) {
                         lp.width = targetW;
                         lp.leftMargin = 0;
                         lp.rightMargin = 0;
@@ -432,10 +568,24 @@ final class BoneControlCenter {
                         lp.bottomMargin = bottomMargin;
                         mSheet.setLayoutParams(lp);
                     }
-                    int padL = targetW == ViewGroup.LayoutParams.MATCH_PARENT ? dp(16) + sideL : dp(16);
-                    int padR = targetW == ViewGroup.LayoutParams.MATCH_PARENT ? dp(16) + sideR : dp(16);
-                    mSheet.setPadding(padL, dp(10), padR, dp(18) + mNavBottomPx);
-                    updateSubPageBottomPadding();
+                    boolean fullW = targetW == ViewGroup.LayoutParams.MATCH_PARENT;
+                    mSidePadL = fullW ? dp(16) + sideL : dp(16);
+                    mSidePadR = fullW ? dp(16) + sideR : dp(16);
+                    int dockSideL = fullW ? dp(12) + sideL : dp(12);
+                    int dockSideR = fullW ? dp(12) + sideR : dp(12);
+                    LinearLayout.LayoutParams hdlp =
+                            (LinearLayout.LayoutParams) mHomeDock.getLayoutParams();
+                    if (hdlp.leftMargin != dockSideL || hdlp.rightMargin != dockSideR) {
+                        hdlp.leftMargin = dockSideL;
+                        hdlp.rightMargin = dockSideR;
+                        mHomeDock.setLayoutParams(hdlp);
+                    }
+                    mHomeContent.setPadding(mSidePadL, 0, mSidePadR, 0);
+                    mBody.setPadding(0, dp(6), 0, dp(18) + mNavBottomPx);
+                    if (mActiveSubPage != null) {
+                        mActiveSubPage.view().setPadding(mSidePadL, dp(4), mSidePadR, 0);
+                    }
+                    if (mDockHandedOff) applySheetPose();
                     return insets;
                 });
 
@@ -443,14 +593,14 @@ final class BoneControlCenter {
                 new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar) {
                     @Override
                     public void onBackPressed() {
-                        if (mActiveSubPage != null) {
+                        if (mActiveSubPage != null && !mSubPageClosing) {
                             popSubPage();
                         } else {
                             animateDismiss(null);
                         }
                     }
                 };
-        mDialog.setContentView(root);
+        mDialog.setContentView(mRoot);
         mDialog.setCancelable(true);
         mDialog.setCanceledOnTouchOutside(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -458,7 +608,7 @@ final class BoneControlCenter {
                     .registerOnBackInvokedCallback(
                             OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                             () -> {
-                                if (mActiveSubPage != null) {
+                                if (mActiveSubPage != null && !mSubPageClosing) {
                                     popSubPage();
                                 } else {
                                     animateDismiss(null);
@@ -469,10 +619,15 @@ final class BoneControlCenter {
         mDialog.setOnDismissListener(
                 d -> {
                     stopSheetSpring();
-                    mSheet.removeCallbacks(mRestoreSubtitle);
+                    cancelSubPageAnim();
+                    mSheet.removeCallbacks(mRestoreCopyLabel);
                     if (mActiveSubPage != null) {
                         mActiveSubPage.destroy();
                         mActiveSubPage = null;
+                    }
+                    if (mDockHandedOff) {
+                        mDockHandedOff = false;
+                        mHost.onDockHandoff(false);
                     }
                     mHost.onDismissed();
                 });
@@ -504,148 +659,93 @@ final class BoneControlCenter {
         }
     }
 
-    private LinearLayout buildHeader(Context context, @Nullable Tab tab, boolean hasWebPage) {
-        LinearLayout head = new LinearLayout(context);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
+    private LinearLayout buildQuickActionRow(Context context, Tab tab) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
 
-        FrameLayout favBox = new FrameLayout(context);
-        GradientDrawable favBg = new GradientDrawable();
-        favBg.setCornerRadius(dp(12));
-        Bitmap favBmp = hasWebPage && tab != null ? TabFavicon.getBitmap(tab) : null;
-        String domain = hasWebPage && tab != null ? displayHost(tab.getUrl()) : "Bone";
-        String title =
-                hasWebPage && tab != null && !TextUtils.isEmpty(tab.getTitle())
-                        ? tab.getTitle()
-                        : (hasWebPage ? domain : "No open tab");
-        if (favBmp != null) {
-            int backing =
-                    isDarkFavicon(favBmp)
-                            ? (mDark ? 0xEEF5F5F8 : 0xFFFFFFFF)
-                            : (mDark ? 0x22FFFFFF : 0xFF202026);
-            favBg.setColor(backing);
-            if (!mDark && isDarkFavicon(favBmp)) {
-                favBg.setStroke(Math.max(1, dp(0.75f)), 0x14000000);
-            }
-            favBox.setBackground(favBg);
-            ImageView iv = new ImageView(context);
-            iv.setImageDrawable(new BitmapDrawable(context.getResources(), favBmp));
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            favBox.addView(iv, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
-        } else {
-            favBg.setColor(
-                    hasWebPage ? BoneAccent.buttonFill(context, mDark, mIncognito) : mSurface);
-            favBox.setBackground(favBg);
-            TextView mono = new TextView(context);
-            mono.setText(domain.isEmpty() ? "B" : domain.substring(0, 1).toUpperCase());
-            mono.setTextColor(
-                    hasWebPage ? BoneAccent.iconOnButton(context, mDark, mIncognito) : mInk);
-            mono.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            mono.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            mono.setGravity(Gravity.CENTER);
-            favBox.addView(mono, new FrameLayout.LayoutParams(-1, -1));
-        }
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        favLp.setMarginEnd(dp(12));
-        head.addView(favBox, favLp);
+        LinearLayout copyPill =
+                makeQuickActionPill(
+                        context,
+                        SheetIcon.COPY,
+                        "Copy Link",
+                        () -> {
+                            Clipboard.getInstance().copyUrlToClipboard(tab.getUrl());
+                            BoneHaptics.tick(mSheet);
+                            flashCopyPill();
+                        },
+                        /* isCopy= */ true);
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        copyLp.setMarginEnd(dp(8));
+        row.addView(copyPill, copyLp);
 
-        LinearLayout info = new LinearLayout(context);
-        info.setOrientation(LinearLayout.VERTICAL);
-        TextView domView = new TextView(context);
-        domView.setText(domain);
-        domView.setTextColor(mInk);
-        domView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        domView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        domView.setSingleLine(true);
-        domView.setEllipsize(TextUtils.TruncateAt.END);
-
-        TextView titleView = new TextView(context);
-        titleView.setText(title);
-        titleView.setTextColor(mMuted);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        titleView.setSingleLine(true);
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
-        mHeaderSubtitle = titleView;
-        mHeaderBaseSubtitle = title;
-
-        info.addView(domView);
-        info.addView(titleView);
-        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(0, -2, 1f);
-        infoLp.setMarginEnd(dp(10));
-        head.addView(info, infoLp);
-
-        if (hasWebPage && tab != null) {
-            ImageButton copyBtn =
-                    makeHeaderAction(
-                            context,
-                            SheetIcon.COPY,
-                            "Copy link",
-                            () -> {
-                                Clipboard.getInstance().copyUrlToClipboard(tab.getUrl());
-                                BoneHaptics.tick(mSheet);
-                                flashHeaderSubtitle("Link copied");
-                            },
-                            /* dismissOnTap= */ false);
-            LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(dp(38), dp(38));
-            copyLp.setMarginEnd(dp(8));
-            head.addView(copyBtn, copyLp);
-
-            ImageButton shareBtn =
-                    makeHeaderAction(
-                            context,
-                            SheetIcon.SHARE,
-                            "Share",
-                            () -> {
-                                ShareDelegate share = mActivity.getShareDelegateSupplier().get();
-                                if (share != null) {
-                                    share.share(
-                                            tab,
-                                            /* shareDirectly= */ false,
-                                            ShareDelegate.ShareOrigin.OVERFLOW_MENU);
-                                }
-                            },
-                            /* dismissOnTap= */ true);
-            head.addView(shareBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        }
-        return head;
+        LinearLayout sharePill =
+                makeQuickActionPill(
+                        context,
+                        SheetIcon.SHARE,
+                        "Share",
+                        () ->
+                                animateDismiss(
+                                        () -> {
+                                            ShareDelegate share =
+                                                    mActivity.getShareDelegateSupplier().get();
+                                            if (share != null) {
+                                                share.share(
+                                                        tab,
+                                                        /* shareDirectly= */ false,
+                                                        ShareDelegate.ShareOrigin.OVERFLOW_MENU);
+                                            }
+                                        }),
+                        /* isCopy= */ false);
+        row.addView(sharePill, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        return row;
     }
 
-    private void flashHeaderSubtitle(String status) {
-        if (mHeaderSubtitle == null) return;
-        mSheet.removeCallbacks(mRestoreSubtitle);
-        mHeaderSubtitle.setText(status);
-        mHeaderSubtitle.setTextColor(BoneAccent.highlight(mActivity, mDark, mIncognito));
-        mSheet.postDelayed(mRestoreSubtitle, 1_500);
-    }
-
-    private void restoreHeaderSubtitle() {
-        if (mHeaderSubtitle == null || mHeaderBaseSubtitle == null) return;
-        mHeaderSubtitle.setText(mHeaderBaseSubtitle);
-        mHeaderSubtitle.setTextColor(mMuted);
-    }
-
-    private ImageButton makeHeaderAction(
-            Context context,
-            int iconType,
-            String description,
-            Runnable action,
-            boolean dismissOnTap) {
-        SheetIcon icon = new SheetIcon(mDp, iconType);
-        icon.setColor(mInk);
-        ImageButton btn = new ImageButton(context);
-        btn.setImageDrawable(icon);
-        btn.setScaleType(ImageView.ScaleType.CENTER);
-        btn.setContentDescription(description);
-        btn.setBackground(makeRippleRounded(mSurface, mRipple, dp(19)));
-        btn.setOnClickListener(
+    private LinearLayout makeQuickActionPill(
+            Context context, int iconType, String label, Runnable action, boolean isCopy) {
+        LinearLayout pill = new LinearLayout(context);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(12), 0, dp(12), 0);
+        pill.setBackground(makeRippleRounded(mSurface, mRipple, dp(16)));
+        pill.setClickable(true);
+        pill.setOnClickListener(
                 v -> {
-                    if (dismissOnTap) {
-                        animateDismiss(action);
-                    } else {
-                        action.run();
-                    }
+                    BoneHaptics.tick(v);
+                    action.run();
                 });
-        return btn;
+
+        ImageView iv = new ImageView(context);
+        SheetIcon ic = new SheetIcon(mDp, iconType);
+        ic.setColor(mInk);
+        iv.setImageDrawable(ic);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        icLp.setMarginEnd(dp(8));
+        pill.addView(iv, icLp);
+
+        TextView tv = new TextView(context);
+        tv.setText(label);
+        tv.setTextColor(mInk);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        if (isCopy) mCopyPillLabel = tv;
+        pill.addView(tv, new LinearLayout.LayoutParams(-2, -2));
+        return pill;
+    }
+
+    private void flashCopyPill() {
+        if (mCopyPillLabel == null) return;
+        mSheet.removeCallbacks(mRestoreCopyLabel);
+        mCopyPillLabel.setText("Copied");
+        mCopyPillLabel.setTextColor(BoneAccent.highlight(mActivity, mDark, mIncognito));
+        mSheet.postDelayed(mRestoreCopyLabel, 1_500);
+    }
+
+    private void restoreCopyPillLabel() {
+        if (mCopyPillLabel == null) return;
+        mCopyPillLabel.setText("Copy Link");
+        mCopyPillLabel.setTextColor(mInk);
     }
 
     private static final class RowSpec {
@@ -785,6 +885,9 @@ final class BoneControlCenter {
             mPinToggle.setLabel(pinned ? "Pinned" : "Pin");
             mPinToggle.setActive(pinned);
         }
+        if (mSourceDock != null) {
+            mHomeDock.copyStateFrom(mSourceDock);
+        }
     }
 
     private void toggleAdShield() {
@@ -802,8 +905,8 @@ final class BoneControlCenter {
                 profile, ContentSettingsType.ADS, url, url, next);
         mTab.reload();
         BoneHaptics.tick(mSheet);
+        mHost.onPinsChanged();
         syncToggles();
-        flashHeaderSubtitle(currentlyActive ? "Ad Shield paused on this site" : "Ad Shield active");
     }
 
     private void toggleDarkenSites() {
@@ -816,7 +919,6 @@ final class BoneControlCenter {
         if (wc != null) wc.notifyRendererPreferenceUpdate();
         BoneHaptics.tick(mSheet);
         syncToggles();
-        flashHeaderSubtitle(!cur ? "Darken sites enabled" : "Darken sites off");
     }
 
     private void toggleDesktopSite() {
@@ -827,7 +929,6 @@ final class BoneControlCenter {
         TabUtils.switchUserAgent(mTab, next);
         BoneHaptics.tick(mSheet);
         syncToggles();
-        flashHeaderSubtitle(next ? "Switched to Desktop site" : "Switched to Mobile site");
     }
 
     private void togglePinTab() {
@@ -835,14 +936,12 @@ final class BoneControlCenter {
         BonePinStore.Pin existing = BonePinStore.findByTabId(mTab.getId());
         if (existing != null) {
             BonePinStore.unpin(existing);
-            flashHeaderSubtitle("Unpinned tab");
         } else {
-            BonePinStore.Pin created = BonePinStore.pinTab(mTab);
-            if (created != null) flashHeaderSubtitle("Pinned · Protected from swipe-close");
+            BonePinStore.pinTab(mTab);
         }
         BoneHaptics.tick(mSheet);
-        syncToggles();
         mHost.onPinsChanged();
+        syncToggles();
     }
 
     private static final class AppHandler {
@@ -927,63 +1026,88 @@ final class BoneControlCenter {
         return null;
     }
 
-    private static boolean isDarkFavicon(Bitmap bmp) {
-        int w = bmp.getWidth();
-        int h = bmp.getHeight();
-        if (w <= 0 || h <= 0) return false;
-        int stepX = Math.max(1, w / 8);
-        int stepY = Math.max(1, h / 8);
-        double lumSum = 0;
-        int count = 0;
-        for (int y = 0; y < h; y += stepY) {
-            for (int x = 0; x < w; x += stepX) {
-                int c = bmp.getPixel(x, y);
-                if (Color.alpha(c) < 64) continue;
-                lumSum +=
-                        0.2126 * Color.red(c)
-                                + 0.7152 * Color.green(c)
-                                + 0.0722 * Color.blue(c);
-                count++;
-            }
-        }
-        return count > 0 && (lumSum / count) < 120.0;
+    private float effectiveMaxExpand() {
+        int bodyH = mBody.getHeight();
+        int viewH = mPageViewport.getHeight();
+        int scrollOverflow = Math.max(0, bodyH - viewH);
+        return Math.max(0f, mExtraHeightPx - scrollOverflow);
     }
 
-    private static String displayHost(GURL url) {
-        String host = url.getHost();
-        if (host.startsWith("www.")) host = host.substring(4);
-        return host.isEmpty() ? url.getSpec() : host;
+    private float dockClosedY() {
+        float maxExpand = effectiveMaxExpand();
+        float dockTopInRoot;
+        if (mHasSourceDockY && mRoot.getHeight() > 0) {
+            mRoot.getLocationOnScreen(mScreenLoc);
+            dockTopInRoot = mSourceDockScreenY - mScreenLoc[1];
+        } else {
+            int lift = BoneBar.gestureLiftFor(mRoot);
+            dockTopInRoot = mRoot.getHeight() - (mNavBottomPx + lift) - dp(BoneBar.PILL_DP);
+        }
+        float dockTopInSheet =
+                mPageViewport.getTop() + mBodyScroll.getTop() + mBody.getPaddingTop();
+        return Math.max(dp(80), dockTopInRoot - mSheet.getTop() - dockTopInSheet - maxExpand);
+    }
+
+    private boolean isDockAnchored() {
+        return mActiveSubPage == null && mSubPageProgress < 0.01f;
+    }
+
+    private float dismissTargetY() {
+        if (isDockAnchored()) return dockClosedY();
+        float maxExpand = effectiveMaxExpand();
+        return Math.max(mSheet.getHeight() - maxExpand, dp(300)) + dp(24);
+    }
+
+    private static float smoothstep(float edge0, float edge1, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - edge0) / Math.max(0.0001f, edge1 - edge0)));
+        return t * t * (3f - 2f * t);
     }
 
     private void present() {
+        mSheet.setVisibility(View.INVISIBLE);
         mDialog.show();
-        mSheet.setAlpha(0f);
-        mSheet.setTranslationY(dp(40));
-        mSheet.post(
-                () -> {
-                    if (mDismissing) return;
-                    if (mExtraHeightPx == 0) {
-                        mExtraHeightPx = mExtraWrap.getHeight();
-                    }
-                    float restH = Math.max(mSheet.getHeight() - mExtraHeightPx, dp(300));
-                    mSheet.setAlpha(1f);
-                    mSheetY.set(restH);
-                    mSheetY.to(0f);
-                    applySheetPose();
-                    scheduleSheetSpring();
-                });
+        mSheet.getViewTreeObserver()
+                .addOnPreDrawListener(
+                        new ViewTreeObserver.OnPreDrawListener() {
+                            @Override
+                            public boolean onPreDraw() {
+                                if (mSheet.getHeight() <= 0) return true;
+                                mSheet.getViewTreeObserver().removeOnPreDrawListener(this);
+                                if (mDismissing) return true;
+                                int eh = mExtraWrap.getHeight();
+                                if (eh > 0) mExtraHeightPx = eh;
+                                if (mSourceDock != null) {
+                                    mHomeDock.copyStateFrom(mSourceDock);
+                                }
+                                float startY = dockClosedY();
+                                mSheetY.set(startY);
+                                mSheetY.to(0f);
+                                mDockHandedOff = true;
+                                applySheetPose();
+                                mSheet.setVisibility(View.VISIBLE);
+                                mHost.onDockHandoff(true);
+                                scheduleSheetSpring();
+                                return true;
+                            }
+                        });
     }
 
     private void toggleExpanded() {
-        if (mDismissing || mExtraHeightPx <= 0) return;
+        float maxExpand = effectiveMaxExpand();
+        if (mDismissing || maxExpand <= 0f) return;
         mExpanded = !mExpanded;
-        mSheetY.to(mExpanded ? -mExtraHeightPx : 0f);
+        mSheetY.to(mExpanded ? -maxExpand : 0f);
         scheduleSheetSpring();
     }
 
     void dismiss() {
         stopSheetSpring();
+        cancelSubPageAnim();
         mDismissing = true;
+        if (mDockHandedOff) {
+            mDockHandedOff = false;
+            mHost.onDockHandoff(false);
+        }
         if (mDialog.isShowing()) mDialog.dismiss();
     }
 
@@ -993,9 +1117,12 @@ final class BoneControlCenter {
         mDismissing = true;
         mDismissPending = true;
         mAfterDismiss = after;
-        float restH = Math.max(mSheet.getHeight() - mExtraHeightPx, dp(300));
-        float endY = restH + dp(32);
-        mSheetY.to(endY, Math.max(mSheetY.v, dp(900)));
+        float endY = dismissTargetY();
+        float initV =
+                isDockAnchored()
+                        ? (after != null ? dp(1200) : Math.max(mSheetY.v, 0f))
+                        : Math.max(mSheetY.v, dp(900));
+        mSheetY.to(endY, initV);
         scheduleSheetSpring();
     }
 
@@ -1005,9 +1132,12 @@ final class BoneControlCenter {
         mDismissing = true;
         mDismissPending = true;
         mAfterDismiss = null;
-        float restH = Math.max(mSheet.getHeight() - mExtraHeightPx, dp(300));
-        float endY = restH + dp(32);
-        mSheetY.to(endY, Math.max(vyPx, dp(900)));
+        float endY = dismissTargetY();
+        float clampedV =
+                isDockAnchored()
+                        ? Math.max(0f, Math.min(vyPx, dp(1600)))
+                        : Math.max(vyPx, dp(900));
+        mSheetY.to(endY, clampedV);
         scheduleSheetSpring();
     }
 
@@ -1036,12 +1166,23 @@ final class BoneControlCenter {
         }
         applySheetPose();
         if (mDismissPending) {
-            float restH = Math.max(mSheet.getHeight() - mExtraHeightPx, dp(280));
-            float endY = restH + dp(24);
-            if (mSheetY.x >= endY * 0.92f || mSheetY.atRest()) {
+            float endY = dismissTargetY();
+            boolean done =
+                    isDockAnchored()
+                            ? (mSheetY.x >= endY - dp(1.5f) || mSheetY.atRest())
+                            : (mSheetY.x >= endY * 0.92f || mSheetY.atRest());
+            if (done) {
                 mDismissPending = false;
                 Runnable after = mAfterDismiss;
                 mAfterDismiss = null;
+                if (isDockAnchored()) {
+                    mSheetY.set(endY);
+                    applySheetPose();
+                }
+                if (mDockHandedOff) {
+                    mDockHandedOff = false;
+                    mHost.onDockHandoff(false);
+                }
                 if (mDialog.isShowing()) mDialog.dismiss();
                 if (after != null && !mActivity.isActivityFinishingOrDestroyed()) {
                     after.run();
@@ -1076,107 +1217,137 @@ final class BoneControlCenter {
         pushSubPage(page);
     }
 
+    private void cancelSubPageAnim() {
+        if (mSubPageAnim != null) {
+            mSubPageAnim.cancel();
+            mSubPageAnim = null;
+        }
+    }
+
+    private void applySubPageSlide(float progress) {
+        mSubPageProgress = Math.max(0f, Math.min(1f, progress));
+        float w = Math.max(mPageViewport.getWidth(), dp(320));
+        mBodyScroll.setTranslationX(-mSubPageProgress * w);
+        mBodyScroll.setAlpha(1f);
+        if (mActiveSubPage != null) {
+            View subView = mActiveSubPage.view();
+            subView.setTranslationX((1f - mSubPageProgress) * w);
+            subView.setAlpha(1f);
+        }
+    }
+
     private void pushSubPage(SubPage page) {
-        if (mDismissing || mSubPageAnimating) return;
+        if (mDismissing) return;
+        cancelSubPageAnim();
         if (mActiveSubPage != null) {
             mPageViewport.removeView(mActiveSubPage.view());
             mActiveSubPage.destroy();
             mActiveSubPage = null;
         }
         mActiveSubPage = page;
-        mSubPageAnimating = true;
+        mSubPageClosing = false;
 
         View subView = page.view();
-        int viewportH = Math.max(mPageViewport.getHeight(), mBodyScroll.getHeight());
-        FrameLayout.LayoutParams lp =
+        subView.setPadding(mSidePadL, dp(4), mSidePadR, 0);
+        mPageViewport.addView(
+                subView,
                 new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        viewportH > 0 ? viewportH : ViewGroup.LayoutParams.MATCH_PARENT);
-        mPageViewport.addView(subView, lp);
+                        ViewGroup.LayoutParams.MATCH_PARENT));
         updateSubPageBottomPadding();
 
-        float w = Math.max(mPageViewport.getWidth(), dp(320));
-        PathInterpolator ease = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+        mBodyScroll.setVisibility(View.VISIBLE);
+        applySubPageSlide(0f);
+        applySheetPose();
 
-        mBodyScroll.animate().cancel();
-        mBodyScroll
-                .animate()
-                .translationX(-w * 0.28f)
-                .alpha(0f)
-                .setDuration(240)
-                .setInterpolator(ease)
-                .withEndAction(
-                        () -> {
-                            if (mActiveSubPage == page) {
-                                mBodyScroll.setVisibility(View.INVISIBLE);
-                            }
-                        })
-                .start();
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(250);
+        anim.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+        anim.addUpdateListener(a -> applySubPageSlide((float) a.getAnimatedValue()));
+        anim.addListener(
+                new AnimatorListenerAdapter() {
+                    private boolean mCancelled;
 
-        subView.setTranslationX(w);
-        subView.setAlpha(0.35f);
-        subView.animate()
-                .translationX(0f)
-                .alpha(1f)
-                .setDuration(240)
-                .setInterpolator(ease)
-                .withEndAction(() -> mSubPageAnimating = false)
-                .start();
+                    @Override
+                    public void onAnimationCancel(Animator animation) {
+                        mCancelled = true;
+                    }
+
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        if (mSubPageAnim == animation) mSubPageAnim = null;
+                        if (!mCancelled && mActiveSubPage == page && !mSubPageClosing) {
+                            applySubPageSlide(1f);
+                            mBodyScroll.setVisibility(View.INVISIBLE);
+                            applySheetPose();
+                        }
+                    }
+                });
+        mSubPageAnim = anim;
+        anim.start();
     }
 
     private void popSubPage() {
         SubPage outgoing = mActiveSubPage;
-        if (outgoing == null || mSubPageAnimating) return;
-        mActiveSubPage = null;
-        mSubPageAnimating = true;
+        if (outgoing == null || mSubPageClosing) return;
+        mSubPageClosing = true;
         outgoing.hideKeyboard();
+        cancelSubPageAnim();
 
-        View subView = outgoing.view();
-        float w = Math.max(mPageViewport.getWidth(), dp(320));
-        PathInterpolator ease = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
-
-        mBodyScroll.animate().cancel();
         mBodyScroll.setVisibility(View.VISIBLE);
-        mBodyScroll.setTranslationX(-w * 0.28f);
-        mBodyScroll.setAlpha(0f);
-        mBodyScroll
-                .animate()
-                .translationX(0f)
-                .alpha(1f)
-                .setDuration(220)
-                .setInterpolator(ease)
-                .start();
+        mBodyScroll.scrollTo(0, 0);
+        float startP = mSubPageProgress;
+        ValueAnimator anim = ValueAnimator.ofFloat(startP, 0f);
+        anim.setDuration(Math.max(120L, Math.round(220f * startP)));
+        anim.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+        anim.addUpdateListener(a -> applySubPageSlide((float) a.getAnimatedValue()));
+        anim.addListener(
+                new AnimatorListenerAdapter() {
+                    private boolean mCancelled;
 
-        subView.animate().cancel();
-        subView.animate()
-                .translationX(w)
-                .alpha(0f)
-                .setDuration(220)
-                .setInterpolator(ease)
-                .withEndAction(
-                        () -> {
-                            mPageViewport.removeView(subView);
+                    @Override
+                    public void onAnimationCancel(Animator animation) {
+                        mCancelled = true;
+                    }
+
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        if (mSubPageAnim == animation) mSubPageAnim = null;
+                        if (!mCancelled && mActiveSubPage == outgoing) {
+                            mPageViewport.removeView(outgoing.view());
                             outgoing.destroy();
-                            mSubPageAnimating = false;
-                        })
-                .start();
+                            mActiveSubPage = null;
+                            mSubPageClosing = false;
+                            applySubPageSlide(0f);
+                            mBodyScroll.scrollTo(0, 0);
+                            applySheetPose();
+                        }
+                    }
+                });
+        mSubPageAnim = anim;
+        anim.start();
     }
 
     private void updateSubPageBottomPadding() {
         if (mActiveSubPage == null) return;
         int hiddenBottom = Math.max(0, Math.round(mSheet.getTranslationY()));
-        mActiveSubPage.setBottomPadding(dp(20) + hiddenBottom);
+        mActiveSubPage.setBottomPadding(dp(20) + mNavBottomPx + hiddenBottom);
     }
 
     private void applySheetPose() {
         float y = mSheetY.x;
-        float maxExpand = mExtraHeightPx;
+        float maxExpand = effectiveMaxExpand();
+        boolean dockAnchored = isDockAnchored();
+        float closedY = dockClosedY();
         float visualOffset;
         if (maxExpand > 0f && y < -maxExpand) {
             // Subtle elastic rubber-band past full upward expansion.
             visualOffset = -maxExpand + (y + maxExpand) * 0.14f;
         } else if (maxExpand <= 0f && y < 0f) {
             visualOffset = y * 0.12f;
+        } else if (dockAnchored && !mDismissPending && y > closedY) {
+            // Rubber-band gently if user drags past the browsing dock's resting bottom spot.
+            visualOffset = closedY + (y - closedY) * 0.12f;
         } else {
             visualOffset = y;
         }
@@ -1189,11 +1360,28 @@ final class BoneControlCenter {
         mExtraWrap.setClickable(expandProgress > 0.25f);
 
         float restH = Math.max(mSheet.getHeight() - maxExpand, dp(280));
-        float scrimAlpha = Math.max(0f, Math.min(1f, 1f - Math.max(0f, visualOffset) / restH));
-        mScrim.setAlpha(scrimAlpha);
+        float denom = dockAnchored ? closedY : restH;
+        float openP = Math.max(0f, Math.min(1f, 1f - Math.max(0f, visualOffset) / Math.max(1f, denom)));
+        mScrim.setAlpha(openP);
+
+        if (dockAnchored) {
+            float cardP = smoothstep(0.08f, 0.40f, openP);
+            float contentP = smoothstep(0.20f, 0.52f, openP);
+            mSheetBgDrawable.setAlpha(Math.round(255f * cardP));
+            mSheet.setElevation(20f * mDp * cardP);
+            mHandleHit.setAlpha(cardP);
+            mHomeContent.setAlpha(contentP);
+            mHomeDock.setAlpha(1f);
+        } else {
+            mSheetBgDrawable.setAlpha(255);
+            mSheet.setElevation(20f * mDp);
+            mHandleHit.setAlpha(1f);
+            mHomeContent.setAlpha(1f);
+            mHomeDock.setAlpha(1f);
+        }
     }
 
-    private void applySheetSurface(View sheet) {
+    private GradientDrawable applySheetSurface(View sheet) {
         float r = 28f * mDp;
         float[] topOnly = new float[] {r, r, r, r, 0f, 0f, 0f, 0f};
         GradientDrawable base = new GradientDrawable();
@@ -1211,6 +1399,39 @@ final class BoneControlCenter {
                                 0, 0, view.getWidth(), view.getHeight() + Math.round(r), r);
                     }
                 });
+        return base;
+    }
+
+    /**
+     * Viewport that measures Home (child 0) naturally and constrains any pushed sub-page (History,
+     * Downloads) to Home's exact measured height so sheet size never jumps on push/pop or IME.
+     */
+    private static final class PageViewport extends FrameLayout {
+        PageViewport(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (getChildCount() == 0) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                return;
+            }
+            View home = getChildAt(0);
+            measureChildWithMargins(home, widthMeasureSpec, 0, heightMeasureSpec, 0);
+            int w = home.getMeasuredWidth();
+            int h = home.getMeasuredHeight();
+            int exactW = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY);
+            int exactH = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY);
+            for (int i = 1; i < getChildCount(); i++) {
+                View sub = getChildAt(i);
+                if (sub.getVisibility() != GONE) {
+                    sub.measure(exactW, exactH);
+                }
+            }
+            setMeasuredDimension(
+                    resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec));
+        }
     }
 
     private int dp(float v) {
@@ -1397,7 +1618,7 @@ final class BoneControlCenter {
                 }
                 mDragging = false;
                 float y = mSheetY.x;
-                float maxExpand = mExtraHeightPx;
+                float maxExpand = effectiveMaxExpand();
                 float restH = Math.max(getHeight() - maxExpand, dp(260));
                 float projected = y + vy * 0.14f;
                 if (action == MotionEvent.ACTION_UP) {

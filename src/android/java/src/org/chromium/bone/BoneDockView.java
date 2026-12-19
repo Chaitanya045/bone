@@ -344,6 +344,14 @@ final class BoneDockView extends LinearLayout {
         mGlassPill.invalidate();
     }
 
+    void copyStateFrom(BoneDockView other) {
+        setThemeColors(other.mBasePillColor, other.mIncognito);
+        setTabCount(other.mTabsIcon.mCount);
+        setNavState(other.mNavIcon.mNavState, other.mNavButton.isEnabled());
+        setDomainState(
+                other.mDomain, other.mHasPage, other.mSecurity, other.mAdShieldOn, other.mPinned);
+    }
+
     void setThemeColors(int pillColor, boolean incognito) {
         int glass = incognito ? PRIVATE_GLASS : ((GLASS_ALPHA << 24) | (pillColor & 0x00FFFFFF));
         int iconColor = isDark(glass) ? LIGHT_ICON : DARK_ICON;
@@ -404,10 +412,13 @@ final class BoneDockView extends LinearLayout {
     }
 
     private void applySwipeTransforms() {
-        float slotW = mDomainSlot.getWidth();
-        if (slotW <= 0f) slotW = Math.max(1f, 160f * mDp);
+        float innerW =
+                mDomainSlot.getWidth()
+                        - mDomainSlot.getPaddingLeft()
+                        - mDomainSlot.getPaddingRight();
+        float slotW = innerW > 0f ? innerW : Math.max(1f, 160f * mDp);
         float p = mSwipeProgress;
-        if (Math.abs(p) < 0.001f && mSwipeIncoming == null) {
+        if (Math.abs(p) < 0.001f) {
             mCurrentRow.setTranslationX(0f);
             mCurrentRow.setAlpha(1f);
             mIncomingRow.setVisibility(View.GONE);
@@ -422,15 +433,24 @@ final class BoneDockView extends LinearLayout {
             mCurrentRow.setTranslationX(Math.signum(p) * decel * slotW * 0.24f);
             mCurrentRow.setAlpha(1f);
             mIncomingRow.setVisibility(View.GONE);
+            mIncomingRow.setAlpha(0f);
             return;
         }
         float ap = Math.abs(p);
-        float sign = p >= 0f ? 1f : -1f;
-        mCurrentRow.setTranslationX(p * slotW);
-        mCurrentRow.setAlpha(Math.max(0f, Math.min(1f, 1f - ap * 1.15f)));
-        mIncomingRow.setVisibility(View.VISIBLE);
-        mIncomingRow.setTranslationX((p - sign) * slotW);
-        mIncomingRow.setAlpha(Math.max(0f, Math.min(1f, ap * 1.35f - 0.1f)));
+        float sign = p > 0f ? 1f : -1f;
+        float travel = slotW * 0.90f;
+        float curAlpha = Math.max(0f, Math.min(1f, 1f - ap * 1.75f));
+        float inAlpha = Math.max(0f, Math.min(1f, 1f - (1f - ap) * 1.75f));
+        mCurrentRow.setTranslationX(p * travel);
+        mCurrentRow.setAlpha(curAlpha);
+        if (inAlpha > 0.005f) {
+            mIncomingRow.setVisibility(View.VISIBLE);
+            mIncomingRow.setTranslationX((p - sign) * travel);
+            mIncomingRow.setAlpha(inAlpha);
+        } else {
+            mIncomingRow.setVisibility(View.GONE);
+            mIncomingRow.setAlpha(0f);
+        }
     }
 
     private void syncDomainUi() {

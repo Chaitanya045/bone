@@ -248,19 +248,16 @@ public final class BoneBrowser {
                             public String label() {
                                 Tab tab = displayTab();
                                 if (tab == null) return "";
-                                if (tab != currentTab()) {
-                                    return labelForTab(tab);
+                                String direct = labelForTab(tab);
+                                if (!direct.isEmpty() || isEmptyState(tab)) {
+                                    return direct;
                                 }
-                                if (tab.isLoading()) {
-                                    String pending = displayHost(pendingOrVisibleUrl(tab));
-                                    if (!pending.isEmpty()) return pending;
+                                if (tab == mTabProvider.get()
+                                        && mLayouts.getActiveLayoutType() == LayoutType.BROWSING
+                                        && urlText != null) {
+                                    return urlText.getText().toString();
                                 }
-                                if (isEmptyState(tab)) return "";
-                                if (tab.isNativePage() && !tab.getTitle().isEmpty()) {
-                                    return tab.getTitle();
-                                }
-                                String text = urlText != null ? urlText.getText().toString() : "";
-                                return text.isEmpty() ? displayHost(tab.getUrl()) : text;
+                                return "";
                             }
 
                             @Override
@@ -623,7 +620,11 @@ public final class BoneBrowser {
             mChromeView.setThemeColors(BoneDockView.PRIVATE_GLASS, true);
             return;
         }
-        int upstream = tab == currentTab() ? BoneBar.pillColor(mToolbar) : Color.TRANSPARENT;
+        int upstream =
+                tab == mTabProvider.get()
+                                && mLayouts.getActiveLayoutType() == LayoutType.BROWSING
+                        ? BoneBar.pillColor(mToolbar)
+                        : Color.TRANSPARENT;
         // Only adopt upstream's colour when it is substantially opaque (e.g. a real page
         // theme-color); translucent tints like 0x1F000000 on empty states fall back to clean
         // light/dark frosted glass so icon contrast is always crisp.
@@ -679,7 +680,14 @@ public final class BoneBrowser {
                 mLastSlidePreview = null;
                 mChromeView.clearSwitcherDomainSlide();
             }
-            mChromeView.setSwitcherProgress(sw);
+            BoneSwitcherLayout.DockMotion motion =
+                    sw > 0.001f ? BoneSwitcherLayout.dockMotion(mLayouts) : null;
+            if (motion != null) {
+                mChromeView.setSwitcherMotion(
+                        motion.sw, motion.cardBottomDeltaY, motion.cardScale, motion.followX);
+            } else {
+                mChromeView.setSwitcherMotion(0f, 0f, 1f, 0f);
+            }
         }
         setSwitcherStatusBar(sw > 0.35f);
     }
@@ -897,16 +905,44 @@ public final class BoneBrowser {
         if (mActivity.isActivityFinishingOrDestroyed()) return;
         dismissActiveMenu();
         dismissControlCenter();
-        if (mChromeView != null) mChromeView.setControlCenterOpen(true);
+        BoneDockView sourceDock = mChromeView != null ? mChromeView.dock() : null;
         mControlCenter =
                 BoneControlCenter.show(
                         mActivity,
                         currentTab(),
+                        sourceDock,
                         new BoneControlCenter.Host() {
+                            @Override
+                            public void onDockHandoff(boolean takenOver) {
+                                if (mChromeView != null) {
+                                    mChromeView.setControlCenterOpen(takenOver);
+                                }
+                            }
+
                             @Override
                             public void onPinsChanged() {
                                 updateChrome();
                                 updateTabCount();
+                            }
+
+                            @Override
+                            public void onTabs() {
+                                toggleSwitcher();
+                            }
+
+                            @Override
+                            public void onDomainTap() {
+                                openSearch(/* newTab= */ false, null);
+                            }
+
+                            @Override
+                            public void onNav() {
+                                navigate();
+                            }
+
+                            @Override
+                            public void onPlus() {
+                                openSearch(/* newTab= */ true, null);
                             }
 
                             @Override

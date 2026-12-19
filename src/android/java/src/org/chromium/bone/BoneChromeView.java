@@ -106,6 +106,9 @@ final class BoneChromeView extends FrameLayout {
     private boolean mSearchActive;
     private boolean mControlCenterOpen;
     private float mSwitcherProgress;
+    private float mSwitcherCardBottomDeltaY;
+    private float mSwitcherCardScale = 1f;
+    private float mSwitcherFollowX;
     private float mScrollCollapse;
     private boolean mManuallyHidden;
     private float mHideDragProgress = -1f;
@@ -307,6 +310,10 @@ final class BoneChromeView extends FrameLayout {
                 new LayoutStateProvider.LayoutStateObserver() {
                     @Override
                     public void onStartedShowing(@LayoutType int layoutType) {
+                        if (layoutType == LayoutType.BONE_SWITCHER
+                                || (layoutType == LayoutType.BROWSING && mTabSwipeAnimating)) {
+                            clearTabSwipe();
+                        }
                         update();
                     }
 
@@ -555,11 +562,25 @@ final class BoneChromeView extends FrameLayout {
         update();
     }
 
-    void setSwitcherProgress(float sw) {
+    void setSwitcherMotion(float sw, float cardBottomDeltaY, float cardScale, float followX) {
         float clamped = Math.max(0f, Math.min(1f, sw));
-        if (Math.abs(clamped - mSwitcherProgress) < 0.002f) return;
+        boolean changed =
+                Math.abs(clamped - mSwitcherProgress) >= 0.002f
+                        || Math.abs(cardBottomDeltaY - mSwitcherCardBottomDeltaY) >= 0.5f
+                        || Math.abs(cardScale - mSwitcherCardScale) >= 0.001f
+                        || Math.abs(followX - mSwitcherFollowX) >= 0.5f;
+        if (!changed) return;
+        boolean crossedThreshold =
+                (mSwitcherProgress <= 0.01f) != (clamped <= 0.01f) || clamped == 0f;
         mSwitcherProgress = clamped;
-        update();
+        mSwitcherCardBottomDeltaY = cardBottomDeltaY;
+        mSwitcherCardScale = cardScale;
+        mSwitcherFollowX = followX;
+        if (crossedThreshold) {
+            update();
+        } else {
+            applyDockState();
+        }
     }
 
     /**
@@ -729,8 +750,12 @@ final class BoneChromeView extends FrameLayout {
         boolean show = shouldShowDock();
         float hide = Math.max(0f, Math.min(1f, mSearchHide.x));
         float collapse = Math.max(0f, Math.min(1f, mCollapse.x));
-        // Fade browsing dock smoothly out as the switcher's own bottom controls take over.
-        float swFade = Math.max(0f, 1f - mSwitcherProgress * 2.2f);
+        float sw = mSwitcherProgress;
+        // Browsing dock rides UP with the lifting card, staying 100% crisp through the slight-up +
+        // sideways tab-swipe band (sw <= 0.22), then smoothly dissolving (0.22 -> 0.58) as the
+        // switcher's own bottom bar rises from below the bottom edge.
+        float swU = Math.max(0f, Math.min(1f, (sw - 0.22f) / 0.36f));
+        float swFade = 1f - swU * swU * (3f - 2f * swU);
         float alpha =
                 show
                         ? Math.max(0f, 1f - 1.25f * hide)
@@ -740,11 +765,31 @@ final class BoneChromeView extends FrameLayout {
         mDock.setAlpha(alpha);
         mDock.setVisibility(alpha > 0.01f ? View.VISIBLE : View.INVISIBLE);
 
+        int navOverlap = navBarOverlapPx();
+        int dockBottomMargin =
+                mLastBottomMargin >= 0
+                        ? mLastBottomMargin
+                        : (navOverlap + BoneBar.gestureLiftFor(this));
         float dockTravel =
                 Math.round(BoneBar.PILL_DP * mDp) + Math.max(0, mLastBottomMargin) + 16 * mDp;
-        // Stay locked at the exact bottom resting position while cross-morphing with the
-        // switcher bottom bar (no dip-down + bounce-up jump).
-        mDock.setTranslationY(collapse * dockTravel + 12 * mDp * hide);
+        if (sw > 0.001f) {
+            float sc = Math.max(0.5f, Math.min(1f, mSwitcherCardScale));
+            if (mDock.getWidth() > 0 && mDock.getHeight() > 0) {
+                mDock.setPivotX(mDock.getWidth() * 0.5f);
+                mDock.setPivotY(mDock.getHeight());
+            }
+            mDock.setScaleX(sc);
+            mDock.setScaleY(sc);
+            float followWeight = Math.min(1f, sw / 0.12f);
+            mDock.setTranslationX(mSwitcherFollowX * followWeight);
+            float swLiftY = mSwitcherCardBottomDeltaY + dockBottomMargin * (1f - sc);
+            mDock.setTranslationY(collapse * dockTravel + 12 * mDp * hide + swLiftY);
+        } else {
+            mDock.setScaleX(1f);
+            mDock.setScaleY(1f);
+            mDock.setTranslationX(0f);
+            mDock.setTranslationY(collapse * dockTravel + 12 * mDp * hide);
+        }
 
         // Swipe-up-on-"+" Scan QR bubble.
         float qp = Math.max(0f, Math.min(1.15f, mQrPop.x));
@@ -774,18 +819,13 @@ final class BoneChromeView extends FrameLayout {
 
         // Keep BoneToast deliberately positioned right above whichever bottom chrome is active,
         // measured from the window bottom so BoneToast can convert cleanly to any snackbar parent.
-        int navOverlap = navBarOverlapPx();
         int windowBottom = getRootView().getHeight();
         getLocationInWindow(mLoc);
         int ownBottomInWindow = mLoc[1] + getHeight();
         int parentLift = windowBottom > 0 ? Math.max(0, windowBottom - ownBottomInWindow) : 0;
-        int dockBottomFromWindow =
-                parentLift
-                        + (mLastBottomMargin >= 0
-                                ? mLastBottomMargin
-                                : (navOverlap + BoneBar.gestureLiftFor(this)));
+        int dockBottomFromWindow = parentLift + dockBottomMargin;
         int barClearance = dockBottomFromWindow + Math.round(BoneBar.PILL_DP * mDp);
-        if (mDock.getHeight() > 0 && Math.abs(mDock.getTranslationY()) < 1f) {
+        if (mDock.getHeight() > 0 && sw <= 0.002f && Math.abs(mDock.getTranslationY()) < 1f) {
             mDock.getLocationInWindow(mLoc);
             if (mLoc[1] > 0 && windowBottom > mLoc[1]) {
                 barClearance = Math.max(barClearance, windowBottom - mLoc[1]);
@@ -846,7 +886,8 @@ final class BoneChromeView extends FrameLayout {
         if (mTabSwipeAnimating) {
             long elapsed = SystemClock.uptimeMillis() - mTabSwipeAnimStartMs;
             float t = Math.max(0f, Math.min(1f, (float) elapsed / mTabSwipeAnimDurationMs));
-            float progress = mTabSwipeAnimStart + (mTabSwipeAnimEnd - mTabSwipeAnimStart) * t;
+            float eased = 1f - (1f - t) * (1f - t);
+            float progress = mTabSwipeAnimStart + (mTabSwipeAnimEnd - mTabSwipeAnimStart) * eased;
             mDock.setSwipePreview(progress, mTabSwipeIncoming);
             if (t >= 1f) {
                 if (!mTabSwipeCommitted || elapsed > mTabSwipeAnimDurationMs + 500L) {
@@ -876,13 +917,24 @@ final class BoneChromeView extends FrameLayout {
 
     private boolean isInDockZone(float y) {
         if (mDock.getVisibility() != View.VISIBLE || mDock.getAlpha() < 0.4f) return false;
-        float dockVisualTop = mDock.getTop() + mDock.getTranslationY() - BoneBar.ROW_TOP_DP * mDp;
+        float dockVisualTop =
+                mDock.getTop() + Math.max(0f, mDock.getTranslationY()) - BoneBar.ROW_TOP_DP * mDp;
         return y >= dockVisualTop;
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                && mTouchMode == TOUCH_NONE
+                && (mSearchActive || mSearchHide.x > 0.2f || mSwitcherProgress > 0.15f)) {
+            return false;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (mSearchActive || mSearchHide.x > 0.2f || mSwitcherProgress > 0.45f) return false;
+        if (mSearchActive || mSearchHide.x > 0.2f || mSwitcherProgress > 0.15f) return false;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             cancelTracking();
@@ -946,7 +998,9 @@ final class BoneChromeView extends FrameLayout {
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (mSearchActive || mSearchHide.x > 0.2f || (mSwitcherProgress > 0.45f && mTouchMode == TOUCH_NONE)) {
+        if (mSearchActive
+                || mSearchHide.x > 0.2f
+                || (mSwitcherProgress > 0.15f && mTouchMode == TOUCH_NONE)) {
             return false;
         }
         int action = event.getActionMasked();

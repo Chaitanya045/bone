@@ -351,7 +351,10 @@ public class BoneSwitcherLayout extends Layout {
         float pos = layout.mPos.x;
         if (layout.mOpenTabId != Tab.INVALID_TAB_ID && layout.mBarMode == MODE_NONE) {
             int openIdx = layout.indexOfTab(layout.mOpenTabId);
-            if (openIdx < 0 || Math.abs(pos - openIdx) < 0.02f) {
+            if (openIdx < 0
+                    || Math.abs(pos - openIdx) < 0.015f
+                    || (openIdx == 0 && pos <= 0f)
+                    || (openIdx == n - 1 && pos >= n - 1)) {
                 return new DomainSlide(layout.mOpenTabId, Tab.INVALID_TAB_ID, 0f);
             }
         }
@@ -367,15 +370,61 @@ public class BoneSwitcherLayout extends Layout {
                     Tab.INVALID_TAB_ID,
                     -clamp(pos - (n - 1), 0f, 1f));
         }
-        int floorIdx = Math.max(0, Math.min(n - 1, (int) Math.floor(pos)));
-        float frac = pos - floorIdx;
-        if (frac < 0.002f || floorIdx + 1 >= n) {
-            return new DomainSlide(layout.mCards.get(floorIdx).tabId, Tab.INVALID_TAB_ID, 0f);
+        int anchor = Math.max(0, Math.min(n - 1, Math.round(pos)));
+        float diff = pos - anchor;
+        if (Math.abs(diff) < 0.002f) {
+            return new DomainSlide(layout.mCards.get(anchor).tabId, Tab.INVALID_TAB_ID, 0f);
         }
-        return new DomainSlide(
-                layout.mCards.get(floorIdx).tabId,
-                layout.mCards.get(floorIdx + 1).tabId,
-                -frac);
+        int neighbor = diff > 0f ? anchor + 1 : anchor - 1;
+        int incomingId =
+                (neighbor >= 0 && neighbor < n)
+                        ? layout.mCards.get(neighbor).tabId
+                        : Tab.INVALID_TAB_ID;
+        return new DomainSlide(layout.mCards.get(anchor).tabId, incomingId, -diff);
+    }
+
+    /**
+     * Live geometry snapshot of the lifting tab card so {@link BoneChromeView} rides the browsing
+     * dock smoothly upward with the finger/card while {@code mBottomStack} rises from below.
+     */
+    static final class DockMotion {
+        final float sw;
+        final float cardBottomDeltaY;
+        final float cardScale;
+        final float followX;
+
+        DockMotion(float sw, float cardBottomDeltaY, float cardScale, float followX) {
+            this.sw = sw;
+            this.cardBottomDeltaY = cardBottomDeltaY;
+            this.cardScale = cardScale;
+            this.followX = followX;
+        }
+    }
+
+    static @Nullable DockMotion dockMotion(LayoutManagerImpl manager) {
+        WeakReference<BoneSwitcherLayout> ref = sByManager.get(manager);
+        BoneSwitcherLayout layout = ref != null ? ref.get() : null;
+        if (layout == null || !layout.isActive()) return null;
+        Frame f = layout.frame();
+        float s1 = clamp(f.s, 0f, 1f);
+        float cardScale = 1f - (1f - f.targetScale) * s1;
+        float cardH = f.pageHeight * cardScale;
+        float cardTop = lerp(f.pageTop, f.bandCenterY - 0.5f * cardH, s1);
+        float cardBottom = cardTop + cardH;
+        float restBottom = f.pageTop + f.pageHeight;
+        float liftPx = 0f;
+        if (!layout.mCards.isEmpty() && layout.mBucket != BUCKET_CLOSED) {
+            int idx =
+                    Math.max(
+                            0,
+                            Math.min(layout.mCards.size() - 1, Math.round(layout.mPos.x)));
+            Card front = layout.mCards.get(idx);
+            if (!front.closing) {
+                liftPx = front.lift.x * f.unit;
+            }
+        }
+        float deltaY = (cardBottom - restBottom) + liftPx;
+        return new DockMotion(s1, deltaY, cardScale, layout.mBarFollowX.x);
     }
 
     /**
@@ -773,7 +822,9 @@ public class BoneSwitcherLayout extends Layout {
         mBarMode = MODE_NONE;
         mBarFromPage = false;
         mBucketScrubbing = false;
-        if (mCards.isEmpty() || mBucket == BUCKET_CLOSED) {
+        if (mCards.isEmpty()
+                || mBucket == BUCKET_CLOSED
+                || (mSw.atRest() && mSw.x <= 0.005f && mPos.atRest() && mBarFollowX.atRest())) {
             mSw.set(0);
             notifyProgress(0f);
             doneHiding();
@@ -1172,19 +1223,17 @@ public class BoneSwitcherLayout extends Layout {
             return;
         }
         index = openableNear(Math.max(0, Math.min(mCards.size() - 1, index)));
-        mPos.to(index);
+        if ((index == 0 && mPos.v < 0f) || (index == mCards.size() - 1 && mPos.v > 0f)) {
+            mPos.to(index, 0f);
+        } else {
+            mPos.to(index);
+        }
         if (mSw.x <= 0.005f && sv <= 0f) {
             mSw.set(0f);
         } else {
             mSw.to(0, sv);
         }
         mOpenTabId = mCards.get(index).tabId;
-        Tab tab = tabAt(index);
-        if (tab != null
-                && mTabModelSelector != null
-                && tab.getId() != mTabModelSelector.getCurrentTabId()) {
-            TabModelUtils.selectTabById(mTabModelSelector, tab.getId(), TabSelectionType.FROM_USER);
-        }
         requestUpdate();
     }
 
@@ -1798,12 +1847,23 @@ public class BoneSwitcherLayout extends Layout {
         if (!isActive()) return;
 
         boolean fingerDown = mBarMode != MODE_NONE || mFilter.mMode != MODE_NONE;
-        if (!fingerDown
-                && mSw.t <= 0
-                && !isStartingToHide()
-                && (mSw.atRest() || (mSw.x <= 0.005f && mSw.v <= 0f))) {
+        boolean swSettled = mSw.atRest() || (mSw.x <= 0.005f && mSw.v <= 0f);
+        boolean posSettled =
+                mPos.atRest()
+                        || (Math.abs(mPos.x - mPos.t) <= 0.008f && Math.abs(mPos.v) <= 0.15f);
+        boolean followSettled =
+                mBarFollowX.atRest()
+                        || (Math.abs(mBarFollowX.x) <= 1.5f && Math.abs(mBarFollowX.v) <= 20f);
+        if (!fingerDown && mSw.t <= 0 && swSettled) {
             mSw.set(0f);
-            finishToPage();
+            if (posSettled && followSettled) {
+                mPos.set(mPos.t);
+                mBarFollowX.set(0f);
+                mQrPop.set(0f);
+                if (!isStartingToHide()) {
+                    finishToPage();
+                }
+            }
         }
         updateViews();
         notifyProgress(mSw.x);
@@ -2825,9 +2885,13 @@ public class BoneSwitcherLayout extends Layout {
                 stackLp.rightMargin = sideR;
                 mBottomStack.setLayoutParams(stackLp);
             }
-            mBottomStack.setAlpha(uiAlpha);
-            mBottomStack.setTranslationY(0f);
-            mBottomStack.setVisibility(uiAlpha > 0.02f ? View.VISIBLE : View.INVISIBLE);
+            float barT = clamp((f.s - 0.28f) / 0.57f, 0f, 1f);
+            float barEase = 1f - (1f - barT) * (1f - barT);
+            float barAlpha = clamp(barT * 1.35f, 0f, 1f);
+            float barRisePx = bottom + Math.round((BoneBar.PILL_DP + 12f) * dp);
+            mBottomStack.setAlpha(barAlpha);
+            mBottomStack.setTranslationY((1f - barEase) * barRisePx);
+            mBottomStack.setVisibility(barAlpha > 0.01f ? View.VISIBLE : View.INVISIBLE);
 
             if (mQrBubble != null
                     && mQrBubble.getLayoutParams() instanceof FrameLayout.LayoutParams qlp) {
