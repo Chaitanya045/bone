@@ -6,11 +6,21 @@ package org.chromium.bone;
 
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -18,6 +28,8 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.core.view.ViewCompat;
@@ -37,6 +49,7 @@ import org.chromium.chrome.browser.omnibox.UrlFocusChangeListener;
 import org.chromium.chrome.browser.omnibox.suggestions.OmniboxSuggestionsContainer;
 import org.chromium.chrome.browser.omnibox.suggestions.base.BaseSuggestionView;
 import org.chromium.chrome.browser.tab.Tab;
+import org.chromium.chrome.browser.tab_ui.TabContentManager;
 import org.chromium.chrome.browser.toolbar.ToolbarManager;
 import org.chromium.chrome.browser.toolbar.top.ToolbarPhone;
 import org.chromium.components.omnibox.AutocompleteInput;
@@ -86,9 +99,14 @@ final class BoneSearchController {
     private @Nullable View mSuggestions;
     private @Nullable View mWiredSuggestions;
     private @Nullable RecyclerView mStyledSuggestionsList;
-    private @Nullable View mSearchBackdrop;
+    private @Nullable FrameLayout mSearchBackdrop;
+    private @Nullable ImageView mSearchBlurView;
+    private @Nullable View mSearchScrimView;
     private boolean mSearchBackdropActive;
+    private boolean mSearchBlurRequested;
+    private int mSearchBlurGeneration;
     private static final int TAG_BONE_SUGGESTION_THEME = 0x5B04E001;
+    private static final int TAG_BONE_ICON_STATE = 0x5B04E002;
     private boolean mToolbarOutlineInstalled;
     private boolean mOpenedAsNewTab;
     private long mLastSuggestionsScanMs;
@@ -357,6 +375,8 @@ final class BoneSearchController {
         if (mSearchBackdrop != null && mSearchBackdrop.getParent() instanceof ViewGroup parent) {
             parent.removeView(mSearchBackdrop);
             mSearchBackdrop = null;
+            mSearchBlurView = null;
+            mSearchScrimView = null;
         }
         clearPendingSuggestionsTx();
         BoneImeSync.clearOverride(mControls);
@@ -726,13 +746,40 @@ final class BoneSearchController {
     private void showSearchBackdrop() {
         mToolbar.removeCallbacks(mFadeOutBackdrop);
         if (!(mControls.getParent() instanceof ViewGroup parent)) return;
+        float dp = mActivity.getResources().getDisplayMetrics().density;
         if (mSearchBackdrop == null) {
-            View backdrop = new View(mActivity);
+            FrameLayout backdrop = new FrameLayout(mActivity);
             backdrop.setClickable(true);
             backdrop.setFocusable(false);
             backdrop.setOnClickListener(v -> dismissSearch());
             backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+            ImageView blurView = new ImageView(mActivity);
+            blurView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            blurView.setAlpha(0f);
+            blurView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                float radius = 24f * dp;
+                blurView.setRenderEffect(
+                        RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
+            }
+            backdrop.addView(
+                    blurView,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+
+            View scrim = new View(mActivity);
+            scrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            backdrop.addView(
+                    scrim,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+
             mSearchBackdrop = backdrop;
+            mSearchBlurView = blurView;
+            mSearchScrimView = scrim;
         }
         // Keep the backdrop immediately below suggestions (or its uninflated stub) and controls,
         // strictly above compositor content and any scrim anchored to it.
@@ -782,10 +829,49 @@ final class BoneSearchController {
             }
         }
         mSearchBackdrop.animate().cancel();
-        mSearchBackdrop.setBackgroundColor(searchBackdropColor());
+        if (mSearchScrimView != null) {
+            mSearchScrimView.setBackgroundColor(searchBackdropColor());
+        }
         mSearchBackdrop.setAlpha(1f);
         mSearchBackdrop.setVisibility(View.VISIBLE);
         mSearchBackdropActive = true;
+        captureSearchBlurIfNeeded();
+    }
+
+    private void captureSearchBlurIfNeeded() {
+        if (mSearchBlurRequested || mSearchBlurView == null) return;
+        mSearchBlurRequested = true;
+        int gen = ++mSearchBlurGeneration;
+        if (!mActivity.areTabModelsInitialized()) return;
+        Tab tab = mActivity.getTabModelSelector().getCurrentTab();
+        if (tab == null || tab.isDestroyed() || BoneBrowser.isEmptyState(tab)) return;
+        TabContentManager tcm = mActivity.getTabContentManager();
+        if (tcm == null) return;
+        tcm.cacheTabThumbnailWithCallback(
+                tab,
+                /* returnBitmap= */ true,
+                bitmap -> {
+                    if (bitmap == null
+                            || !mSearchBackdropActive
+                            || gen != mSearchBlurGeneration
+                            || mSearchBlurView == null) {
+                        return;
+                    }
+                    mSearchBlurView.setImageBitmap(bitmap);
+                    mSearchBlurView.animate().cancel();
+                    mSearchBlurView.setAlpha(0f);
+                    mSearchBlurView.animate().alpha(1f).setDuration(110).start();
+                });
+    }
+
+    private void clearSearchBlurBitmap() {
+        mSearchBlurRequested = false;
+        mSearchBlurGeneration++;
+        if (mSearchBlurView != null) {
+            mSearchBlurView.animate().cancel();
+            mSearchBlurView.setAlpha(0f);
+            mSearchBlurView.setImageDrawable(null);
+        }
     }
 
     private void fadeOutSearchBackdrop() {
@@ -800,6 +886,7 @@ final class BoneSearchController {
                             if (!mSearchBackdropActive) {
                                 backdrop.setVisibility(View.GONE);
                                 backdrop.setAlpha(1f);
+                                clearSearchBlurBitmap();
                             }
                         })
                 .start();
@@ -813,9 +900,10 @@ final class BoneSearchController {
             mSearchBackdrop.setVisibility(View.GONE);
             mSearchBackdrop.setAlpha(1f);
         }
+        clearSearchBlurBitmap();
     }
 
-    /** Rich translucent dimmed veil so suggestions stand out clearly over any webpage. */
+    /** Rich translucent dimmed veil layered over the live GPU-blurred page snapshot. */
     private int searchBackdropColor() {
         boolean incognito =
                 mActivity.areTabModelsInitialized()
@@ -824,8 +912,8 @@ final class BoneSearchController {
                 (mActivity.getResources().getConfiguration().uiMode
                                 & Configuration.UI_MODE_NIGHT_MASK)
                         == Configuration.UI_MODE_NIGHT_YES;
-        if (incognito) return 0xE2120B20;
-        return nightMode ? 0xDC08080D : 0xC40A0A10;
+        if (incognito) return 0xC8120B20;
+        return nightMode ? 0xBA08080D : 0x8F0A0A10;
     }
 
     /**
@@ -900,18 +988,53 @@ final class BoneSearchController {
     }
 
     /**
-     * Keeps location_bar's start & end padding strictly inside the 12dp-inset search capsule so the
-     * microphone and clear buttons never touch or overflow the rounded pill boundary.
+     * Aligns location_bar and its leading status icon strictly inside the 12dp-inset search pill so
+     * the leading search/site icon sits 16dp from the pill's left edge and 16dp from the URL text —
+     * vertically aligned to the pixel with every suggestion card above it — while keeping the
+     * trailing mic / clear button symmetrically inset on the right.
      */
     private void enforceSearchPillInsets() {
         View locBar = mToolbar.findViewById(R.id.location_bar);
         if (locBar == null) return;
         float dp = mActivity.getResources().getDisplayMetrics().density;
-        int wantStart = Math.round(18f * dp);
-        int wantEnd = Math.round(20f * dp);
+        int toolbarW = mToolbar.getWidth();
+        int locLeft = locBar.getLeft();
+        int locRightGap = toolbarW > 0 ? Math.max(0, toolbarW - locBar.getRight()) : 0;
+
+        // Pill visual edge is 12dp from mToolbar's edge. StatusIconView holds a 32dp icon view
+        // (24dp glyph centered => 4dp inner pad), so placing StatusIconView at 24dp from mToolbar
+        // left yields 12dp + 4dp = 16dp left of the icon glyph — matching SuggestionLayout's 16dp.
+        int wantStart = Math.max(0, Math.round(24f * dp) - locLeft);
+        // Trailing action buttons (mic / clear) are 48dp wide with 24dp glyph centered (12dp inner
+        // pad), so 16dp total from toolbar edge yields 16dp from the pill's right edge.
+        int wantEnd = Math.max(0, Math.round(16f * dp) - locRightGap);
         if (locBar.getPaddingStart() != wantStart || locBar.getPaddingEnd() != wantEnd) {
             locBar.setPaddingRelative(
                     wantStart, locBar.getPaddingTop(), wantEnd, locBar.getPaddingBottom());
+        }
+
+        View statusIconWrap = locBar.findViewById(R.id.location_bar_status_icon_view);
+        if (statusIconWrap != null
+                && statusIconWrap.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mlp) {
+            int wantIconStart = 0;
+            int wantIconEnd = Math.round(12f * dp);
+            if (mlp.getMarginStart() != wantIconStart || mlp.getMarginEnd() != wantIconEnd) {
+                mlp.setMarginStart(wantIconStart);
+                mlp.setMarginEnd(wantIconEnd);
+                statusIconWrap.setLayoutParams(mlp);
+            }
+        }
+
+        View statusIcon = locBar.findViewById(R.id.location_bar_status_icon);
+        if (statusIcon instanceof ImageView iv) {
+            boolean incognito =
+                    mActivity.areTabModelsInitialized()
+                            && mActivity.getTabModelSelector().isIncognitoSelected();
+            boolean nightMode =
+                    (mActivity.getResources().getConfiguration().uiMode
+                                    & Configuration.UI_MODE_NIGHT_MASK)
+                            == Configuration.UI_MODE_NIGHT_YES;
+            fixMonochromeIconContrast(iv, incognito || nightMode);
         }
     }
 
@@ -1078,20 +1201,23 @@ final class BoneSearchController {
             }
         }
 
-        // 2. Balance left/right inner spacing inside suggestion rows so the leading icon aligns
-        // cleanly with the search pill's icon and the right edge has symmetric padding.
+        // 2. Balance left/right inner spacing inside suggestion rows: SuggestionLayout centers the
+        // 24dp decoration icon inside its 56dp slot (16dp left of icon, 16dp right to text) when
+        // paddingStart is 0 — matching the search pill's 16dp/16dp spacing below to the pixel.
         if (isSuggestion) {
-            int wantStart = Math.round(6f * dp);
-            int wantEnd = Math.round(14f * dp);
+            int wantStart = 0;
+            int wantEnd = Math.round(8f * dp);
             if (child.getPaddingStart() != wantStart || child.getPaddingEnd() != wantEnd) {
                 child.setPaddingRelative(
                         wantStart, child.getPaddingTop(), wantEnd, child.getPaddingBottom());
             }
             if (child instanceof BaseSuggestionView<?> bsv) {
-                // Ensure favicons / site icons never sit on an opaque black square background.
+                // Ensure favicons / site icons never sit on an opaque black square background and
+                // monochrome light/dark favicons (e.g., white GitHub mark on light card) stay crisp.
                 if (bsv.decorationIcon.getBackground() != null) {
                     bsv.decorationIcon.setBackground(null);
                 }
+                fixMonochromeIconContrast(bsv.decorationIcon, nightMode || incognito);
             }
         } else if (isCarousel) {
             styleCarouselTiles((RecyclerView) child, nightMode || incognito, dp);
@@ -1133,16 +1259,104 @@ final class BoneSearchController {
     }
 
     private static void styleCarouselTiles(RecyclerView carousel, boolean dark, float dp) {
-        int tileFill = dark ? 0x1AFFFFFF : 0x0C000000;
+        int tileFill = dark ? 0x16FFFFFF : 0x0C000000;
+        int themeKey = dark ? 1 : 0;
         for (int i = 0; i < carousel.getChildCount(); i++) {
             View tile = carousel.getChildAt(i);
-            View iconBg = tile.findViewById(R.id.tile_view_icon_background);
-            if (iconBg != null && !(iconBg.getBackground() instanceof GradientDrawable)) {
-                GradientDrawable soft = new GradientDrawable();
-                soft.setCornerRadius(14f * dp);
-                soft.setColor(tileFill);
-                iconBg.setBackground(soft);
+            if (tile.getBackground() != null) {
+                tile.setBackground(null);
             }
+            View iconBg = tile.findViewById(R.id.tile_view_icon_background);
+            if (iconBg != null) {
+                Object tagged = iconBg.getTag(TAG_BONE_SUGGESTION_THEME);
+                if (!(tagged instanceof Integer t && t == themeKey)) {
+                    GradientDrawable soft = new GradientDrawable();
+                    soft.setCornerRadius(14f * dp);
+                    soft.setColor(tileFill);
+                    iconBg.setBackground(soft);
+                    iconBg.setTag(TAG_BONE_SUGGESTION_THEME, themeKey);
+                }
+            }
+            View icon = tile.findViewById(R.id.tile_view_icon);
+            if (icon instanceof ImageView iv) {
+                fixMonochromeIconContrast(iv, dark);
+            }
+        }
+    }
+
+    private static @Nullable BitmapDrawable unwrapBitmapDrawable(@Nullable Drawable d) {
+        for (int depth = 0; depth < 6 && d != null; depth++) {
+            if (d instanceof BitmapDrawable bd) return bd;
+            if (d instanceof DrawableWrapper dw) {
+                d = dw.getDrawable();
+            } else if (d instanceof LayerDrawable ld && ld.getNumberOfLayers() > 0) {
+                d = ld.getDrawable(ld.getNumberOfLayers() - 1);
+            } else {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Prevents cached all-white or all-black monochrome favicons (such as GitHub's white dark-mode
+     * octocat on a light card) from vanishing against the surface, while leaving two-tone icons
+     * with dark ink on white backgrounds (such as Wikipedia's [W]) and colorful favicons untouched.
+     */
+    private static void fixMonochromeIconContrast(ImageView iv, boolean darkSurface) {
+        Drawable d = iv.getDrawable();
+        BitmapDrawable bd = unwrapBitmapDrawable(d);
+        Bitmap bmp = bd != null ? bd.getBitmap() : null;
+        int key =
+                (bmp != null ? System.identityHashCode(bmp) : System.identityHashCode(d)) * 31
+                        + (darkSurface ? 1 : 0);
+        Object prev = iv.getTag(TAG_BONE_ICON_STATE);
+        if (prev instanceof Integer p && p == key) return;
+        iv.setTag(TAG_BONE_ICON_STATE, key);
+
+        if (bmp == null || bmp.isRecycled() || bmp.getWidth() < 4 || bmp.getHeight() < 4) {
+            iv.clearColorFilter();
+            return;
+        }
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        int stepX = Math.max(1, w / 6);
+        int stepY = Math.max(1, h / 6);
+        int opaqueCount = 0;
+        int chromaticCount = 0;
+        float lumaSum = 0f;
+        float minLuma = 1f;
+        float maxLuma = 0f;
+        for (int y = stepY / 2; y < h; y += stepY) {
+            for (int x = stepX / 2; x < w; x += stepX) {
+                int c = bmp.getPixel(x, y);
+                int a = Color.alpha(c);
+                if (a < 80) continue;
+                opaqueCount++;
+                int r = Color.red(c);
+                int g = Color.green(c);
+                int b = Color.blue(c);
+                int spread = Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
+                if (spread > 28) chromaticCount++;
+                float luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+                lumaSum += luma;
+                if (luma < minLuma) minLuma = luma;
+                if (luma > maxLuma) maxLuma = luma;
+            }
+        }
+        if (opaqueCount == 0 || chromaticCount * 5 > opaqueCount) {
+            iv.clearColorFilter();
+            return;
+        }
+        float avgLuma = lumaSum / opaqueCount;
+        // Only tint uniformly white glyphs (no dark foreground ink like Wikipedia's W) on light
+        // surfaces, or uniformly black glyphs on dark surfaces.
+        if (!darkSurface && avgLuma > 0.80f && minLuma > 0.60f) {
+            iv.setColorFilter(new PorterDuffColorFilter(0xFF18181F, PorterDuff.Mode.SRC_IN));
+        } else if (darkSurface && avgLuma < 0.20f && maxLuma < 0.40f) {
+            iv.setColorFilter(new PorterDuffColorFilter(0xFFF2F2F7, PorterDuff.Mode.SRC_IN));
+        } else {
+            iv.clearColorFilter();
         }
     }
 

@@ -1,0 +1,12 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryManagerUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryManagerUtils.java
+index 6f086621355bfe86969a9be69dd15ed63ab2bc07..5af4a973c236866908576a4b0e5c6ec6b92a08e3 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryManagerUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryManagerUtils.java
+@@ -46,6 +46,7 @@ public class HistoryManagerUtils {
+         }
+         Activity activity = windowAndroid.getActivity().get();
+         if (activity == null) return;
++        if (org.chromium.bone.BoneHistorySheet.tryShow(activity, profile)) return;
+         Context appContext = ContextUtils.getApplicationContext();
+         if (DeviceFormFactor.isNonMultiDisplayContextOnTablet(activity) || isDesktopWebUiHistory) {
+             String historyUrl =

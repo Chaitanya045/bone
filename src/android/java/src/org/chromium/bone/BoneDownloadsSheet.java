@@ -585,13 +585,21 @@ public final class BoneDownloadsSheet {
                 Typeface.create(
                         selected ? "sans-serif-medium" : "sans-serif",
                         selected ? Typeface.BOLD : Typeface.NORMAL));
-        chip.setTextColor(
-                selected ? BoneAccent.iconOnButton(mActivity, mDark, mIncognito) : mInk);
+        boolean glassAccent = !mIncognito && BoneAccent.isGlass(mActivity);
+        int selectedBg =
+                glassAccent
+                        ? (mDark ? 0xFFF2F2F7 : 0xFF181820)
+                        : BoneAccent.buttonFill(mActivity, mDark, mIncognito);
+        int selectedFg =
+                glassAccent
+                        ? (mDark ? 0xFF14141A : 0xFFFFFFFF)
+                        : BoneAccent.iconOnButton(mActivity, mDark, mIncognito);
+        chip.setTextColor(selected ? selectedFg : mInk);
         chip.setPadding(dp(14), dp(7), dp(14), dp(7));
 
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(100f * mDp);
-        bg.setColor(selected ? BoneAccent.buttonFill(mActivity, mDark, mIncognito) : mChipIdle);
+        bg.setColor(selected ? selectedBg : mChipIdle);
         chip.setBackground(new RippleDrawable(ColorStateList.valueOf(mRipple), bg, null));
         chip.setOnClickListener(
                 v -> {
@@ -1108,8 +1116,13 @@ public final class BoneDownloadsSheet {
         int bgColor;
         int fgColor;
         if (primary) {
-            bgColor = BoneAccent.buttonFill(mActivity, mDark, mIncognito);
-            fgColor = BoneAccent.iconOnButton(mActivity, mDark, mIncognito);
+            if (!mIncognito && BoneAccent.isGlass(mActivity)) {
+                bgColor = mDark ? 0xFFF2F2F7 : 0xFF181820;
+                fgColor = mDark ? 0xFF14141A : 0xFFFFFFFF;
+            } else {
+                bgColor = BoneAccent.buttonFill(mActivity, mDark, mIncognito);
+                fgColor = BoneAccent.iconOnButton(mActivity, mDark, mIncognito);
+            }
         } else if (destructive) {
             bgColor = mDark ? 0x1EE56B6F : 0x16D93B43;
             fgColor = mDark ? 0xFFFF8A8E : 0xFFC62828;

@@ -17,7 +17,6 @@ import org.chromium.chrome.R;
 import org.chromium.chrome.browser.ActivityTabProvider;
 import org.chromium.chrome.browser.app.ChromeActivity;
 import org.chromium.chrome.browser.compositor.layouts.LayoutManagerImpl;
-import org.chromium.chrome.browser.history.HistoryManagerUtils;
 import org.chromium.chrome.browser.incognito.IncognitoUtils;
 import org.chromium.chrome.browser.layouts.LayoutStateProvider.LayoutStateObserver;
 import org.chromium.chrome.browser.layouts.LayoutType;
@@ -883,6 +882,11 @@ public final class BoneBrowser {
                             }
 
                             @Override
+                            public void onScanQr() {
+                                openQrScanner();
+                            }
+
+                            @Override
                             public void onDismissed() {
                                 mControlCenter = null;
                                 if (mChromeView != null) mChromeView.setControlCenterOpen(false);
@@ -1334,14 +1338,7 @@ public final class BoneBrowser {
         menu.add(
                 "History",
                 BoneMenu.ICON_HISTORY,
-                () -> {
-                    if (profile != null) {
-                        HistoryManagerUtils.showHistoryManager(
-                                mActivity.getWindowAndroid(), liveTab, profile);
-                    } else {
-                        mActivity.onOptionsItemSelected(R.id.open_history_menu_id, null);
-                    }
-                });
+                () -> BoneHistorySheet.show(mActivity, profile));
         menu.add(
                 "Downloads",
                 BoneMenu.ICON_DOWNLOADS,

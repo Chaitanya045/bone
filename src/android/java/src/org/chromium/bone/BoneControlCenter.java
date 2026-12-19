@@ -54,7 +54,6 @@ import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.R;
 import org.chromium.chrome.browser.app.ChromeActivity;
 import org.chromium.chrome.browser.desktop_site.DesktopSiteUtils;
-import org.chromium.chrome.browser.history.HistoryManagerUtils;
 import org.chromium.chrome.browser.night_mode.WebContentsDarkModeController;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
@@ -93,6 +92,8 @@ final class BoneControlCenter {
     interface Host {
         void onPinsChanged();
 
+        default void onScanQr() {}
+
         default void onDismissed() {}
     }
 
@@ -118,6 +119,9 @@ final class BoneControlCenter {
     private final DragSheet mSheet;
     private final ScrollView mBodyScroll;
     private final LinearLayout mBody;
+    private final LinearLayout mExtraWrap;
+    private int mExtraHeightPx;
+    private boolean mExpanded;
     private @Nullable TextView mHeaderSubtitle;
     private @Nullable String mHeaderBaseSubtitle;
     private final Runnable mRestoreSubtitle = this::restoreHeaderSubtitle;
@@ -211,16 +215,24 @@ final class BoneControlCenter {
         applySheetSurface(mSheet);
         mSheet.setPadding(dp(16), dp(10), dp(16), dp(20));
 
-        // Subtle drag handle.
+        // Subtle interactive drag handle (tap toggles expanded drawer, drag up/down tracks 1:1).
+        FrameLayout handleHit = new FrameLayout(activity);
+        handleHit.setContentDescription("Expand or collapse menu");
+        handleHit.setOnClickListener(
+                v -> {
+                    BoneHaptics.tick(v);
+                    toggleExpanded();
+                });
         View handle = new View(activity);
         GradientDrawable handleBg = new GradientDrawable();
         handleBg.setCornerRadius(dp(2));
         handleBg.setColor(mHandleColor);
         handle.setBackground(handleBg);
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(36), dp(4));
+        handleHit.addView(handle, new FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(96), dp(22));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = dp(14);
-        mSheet.addView(handle, handleLp);
+        handleLp.bottomMargin = dp(6);
+        mSheet.addView(handleHit, handleLp);
 
         mBodyScroll = new ScrollView(activity);
         mBodyScroll.setVerticalScrollBarEnabled(false);
@@ -305,15 +317,7 @@ final class BoneControlCenter {
                         SheetIcon.HISTORY,
                         "History",
                         true,
-                        () -> {
-                            Profile p = resolveProfile(mActivity, mTab);
-                            if (p != null) {
-                                HistoryManagerUtils.showHistoryManager(
-                                        mActivity.getWindowAndroid(), mTab, p);
-                            } else {
-                                mActivity.onOptionsItemSelected(R.id.open_history_menu_id, null);
-                            }
-                        }));
+                        () -> BoneHistorySheet.show(mActivity, resolveProfile(mActivity, mTab))));
         rows.add(
                 new RowSpec(
                         SheetIcon.DOWNLOADS,
@@ -330,6 +334,50 @@ final class BoneControlCenter {
                                         .startSettings(mActivity)));
 
         mBody.addView(buildGroupedList(activity, rows), new LinearLayout.LayoutParams(-1, -2));
+
+        // 4. Pull-up Expanded Drawer: additional tools revealed 1:1 when dragging upward.
+        List<RowSpec> extraRows = new ArrayList<>();
+        extraRows.add(
+                new RowSpec(
+                        SheetIcon.PRIVATE,
+                        "New Private Tab",
+                        false,
+                        () ->
+                                mActivity.onOptionsItemSelected(
+                                        R.id.new_incognito_tab_menu_id, null)));
+        extraRows.add(new RowSpec(SheetIcon.QR, "Scan QR Code", false, mHost::onScanQr));
+        if (hasWebPage && tab != null && !tab.isDestroyed()) {
+            extraRows.add(
+                    new RowSpec(
+                            SheetIcon.RELOAD,
+                            "Reload Page",
+                            false,
+                            () -> {
+                                if (!tab.isDestroyed()) tab.reload();
+                            }));
+        }
+        extraRows.add(
+                new RowSpec(
+                        SheetIcon.TRASH,
+                        "Clear Browsing Data",
+                        true,
+                        () -> mActivity.onOptionsItemSelected(R.id.quick_delete_menu_id, null)));
+
+        mExtraWrap = new LinearLayout(activity);
+        mExtraWrap.setOrientation(LinearLayout.VERTICAL);
+        mExtraWrap.setPadding(0, dp(12), 0, 0);
+        mExtraWrap.setAlpha(0f);
+        mExtraWrap.addView(
+                buildGroupedList(activity, extraRows), new LinearLayout.LayoutParams(-1, -2));
+        mBody.addView(mExtraWrap, new LinearLayout.LayoutParams(-1, -2));
+        mExtraWrap.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    int h = b - t;
+                    if (h > 0 && h != mExtraHeightPx) {
+                        mExtraHeightPx = h;
+                        applySheetPose();
+                    }
+                });
 
         FrameLayout.LayoutParams cardLp =
                 new FrameLayout.LayoutParams(
@@ -852,13 +900,23 @@ final class BoneControlCenter {
         mSheet.post(
                 () -> {
                     if (mDismissing) return;
-                    float startY = Math.max(mSheet.getHeight(), dp(300));
+                    if (mExtraHeightPx == 0) {
+                        mExtraHeightPx = mExtraWrap.getHeight();
+                    }
+                    float restH = Math.max(mSheet.getHeight() - mExtraHeightPx, dp(300));
                     mSheet.setAlpha(1f);
-                    mSheetY.set(startY);
+                    mSheetY.set(restH);
                     mSheetY.to(0f);
                     applySheetPose();
                     scheduleSheetSpring();
                 });
+    }
+
+    private void toggleExpanded() {
+        if (mDismissing || mExtraHeightPx <= 0) return;
+        mExpanded = !mExpanded;
+        mSheetY.to(mExpanded ? -mExtraHeightPx : 0f);
+        scheduleSheetSpring();
     }
 
     void dismiss() {
@@ -872,7 +930,8 @@ final class BoneControlCenter {
         mDismissing = true;
         mDismissPending = true;
         mAfterDismiss = after;
-        float endY = Math.max(mSheet.getHeight() + dp(32), dp(320));
+        float restH = Math.max(mSheet.getHeight() - mExtraHeightPx, dp(300));
+        float endY = restH + dp(32);
         mSheetY.to(endY, Math.max(mSheetY.v, dp(900)));
         scheduleSheetSpring();
     }
@@ -882,7 +941,8 @@ final class BoneControlCenter {
         mDismissing = true;
         mDismissPending = true;
         mAfterDismiss = null;
-        float endY = Math.max(mSheet.getHeight() + dp(32), dp(320));
+        float restH = Math.max(mSheet.getHeight() - mExtraHeightPx, dp(300));
+        float endY = restH + dp(32);
         mSheetY.to(endY, Math.max(vyPx, dp(900)));
         scheduleSheetSpring();
     }
@@ -912,7 +972,8 @@ final class BoneControlCenter {
         }
         applySheetPose();
         if (mDismissPending) {
-            float endY = Math.max(mSheet.getHeight() + dp(24), dp(280));
+            float restH = Math.max(mSheet.getHeight() - mExtraHeightPx, dp(280));
+            float endY = restH + dp(24);
             if (mSheetY.x >= endY * 0.92f || mSheetY.atRest()) {
                 mDismissPending = false;
                 Runnable after = mAfterDismiss;
@@ -933,11 +994,25 @@ final class BoneControlCenter {
 
     private void applySheetPose() {
         float y = mSheetY.x;
-        // Subtle elastic rubber-band resistance if pulled up past resting top.
-        float visualY = y < 0f ? y * 0.12f : y;
-        mSheet.setTranslationY(visualY);
-        float h = Math.max(mSheet.getHeight(), dp(280));
-        float scrimAlpha = Math.max(0f, Math.min(1f, 1f - Math.max(0f, visualY) / h));
+        float maxExpand = mExtraHeightPx;
+        float visualOffset;
+        if (maxExpand > 0f && y < -maxExpand) {
+            // Subtle elastic rubber-band past full upward expansion.
+            visualOffset = -maxExpand + (y + maxExpand) * 0.14f;
+        } else if (maxExpand <= 0f && y < 0f) {
+            visualOffset = y * 0.12f;
+        } else {
+            visualOffset = y;
+        }
+        mSheet.setTranslationY(maxExpand + visualOffset);
+
+        float expandProgress =
+                maxExpand > 0f ? Math.max(0f, Math.min(1f, -visualOffset / maxExpand)) : 0f;
+        mExtraWrap.setAlpha(expandProgress);
+        mExtraWrap.setClickable(expandProgress > 0.25f);
+
+        float restH = Math.max(mSheet.getHeight() - maxExpand, dp(280));
+        float scrimAlpha = Math.max(0f, Math.min(1f, 1f - Math.max(0f, visualOffset) / restH));
         mScrim.setAlpha(scrimAlpha);
     }
 
@@ -1142,14 +1217,42 @@ final class BoneControlCenter {
                 }
                 mDragging = false;
                 float y = mSheetY.x;
-                float h = Math.max(getHeight(), dp(260));
+                float maxExpand = mExtraHeightPx;
+                float restH = Math.max(getHeight() - maxExpand, dp(260));
                 float projected = y + vy * 0.14f;
-                // One clean motion: drag past 28% or gentle downward flick dismisses completely.
-                if (action == MotionEvent.ACTION_UP
-                        && (projected > h * 0.28f || vy > 450f * mDp)) {
-                    animateDismissWithVelocity(vy);
+                if (action == MotionEvent.ACTION_UP) {
+                    if (mExpanded) {
+                        // From expanded: strong downward flick or dragging past rest dismisses in
+                        // ONE continuous motion (no awkward halfway stop); short downward drag
+                        // collapses back to rest.
+                        if (projected > restH * 0.20f || vy > 750f * mDp) {
+                            mExpanded = false;
+                            animateDismissWithVelocity(vy);
+                        } else if (projected > -maxExpand * 0.55f || vy > 320f * mDp) {
+                            mExpanded = false;
+                            mSheetY.to(0f, vy);
+                            scheduleSheetSpring();
+                        } else {
+                            mSheetY.to(-maxExpand, vy);
+                            scheduleSheetSpring();
+                        }
+                    } else {
+                        // From rest: pull down past 24% or downward flick dismisses completely;
+                        // pull up past 35% of extra height or upward flick expands smoothly.
+                        if (projected > restH * 0.24f || vy > 450f * mDp) {
+                            animateDismissWithVelocity(vy);
+                        } else if (maxExpand > 0f
+                                && (projected < -maxExpand * 0.35f || vy < -500f * mDp)) {
+                            mExpanded = true;
+                            mSheetY.to(-maxExpand, vy);
+                            scheduleSheetSpring();
+                        } else {
+                            mSheetY.to(0f, vy);
+                            scheduleSheetSpring();
+                        }
+                    }
                 } else {
-                    mSheetY.to(0f, vy);
+                    mSheetY.to(mExpanded ? -maxExpand : 0f, vy);
                     scheduleSheetSpring();
                 }
                 return true;
@@ -1174,6 +1277,10 @@ final class BoneControlCenter {
         static final int DOWNLOADS = 9;
         static final int SETTINGS = 10;
         static final int CHEVRON = 11;
+        static final int PRIVATE = 12;
+        static final int QR = 13;
+        static final int RELOAD = 14;
+        static final int TRASH = 15;
 
         private final float mDp;
         private final int mType;
@@ -1324,6 +1431,51 @@ final class BoneControlCenter {
                     mPath.moveTo(cx - 2.2f * d, cy - 4.4f * d);
                     mPath.lineTo(cx + 2.4f * d, cy);
                     mPath.lineTo(cx - 2.2f * d, cy + 4.4f * d);
+                    c.drawPath(mPath, mPaint);
+                    break;
+                case PRIVATE:
+                    c.drawLine(cx - 7.5f * d, cy - 0.6f * d, cx + 7.5f * d, cy - 0.6f * d, mPaint);
+                    mPath.moveTo(cx - 5.2f * d, cy - 0.6f * d);
+                    mPath.lineTo(cx - 3.6f * d, cy - 6.2f * d);
+                    mPath.lineTo(cx, cy - 5.0f * d);
+                    mPath.lineTo(cx + 3.6f * d, cy - 6.2f * d);
+                    mPath.lineTo(cx + 5.2f * d, cy - 0.6f * d);
+                    c.drawPath(mPath, mPaint);
+                    c.drawCircle(cx - 3.4f * d, cy + 4.2f * d, 2.6f * d, mPaint);
+                    c.drawCircle(cx + 3.4f * d, cy + 4.2f * d, 2.6f * d, mPaint);
+                    c.drawLine(cx - 0.8f * d, cy + 4.2f * d, cx + 0.8f * d, cy + 4.2f * d, mPaint);
+                    break;
+                case QR:
+                    mRect.set(cx - 6.8f * d, cy - 6.8f * d, cx - 1.4f * d, cy - 1.4f * d);
+                    c.drawRoundRect(mRect, 1.2f * d, 1.2f * d, mPaint);
+                    mRect.set(cx + 1.4f * d, cy - 6.8f * d, cx + 6.8f * d, cy - 1.4f * d);
+                    c.drawRoundRect(mRect, 1.2f * d, 1.2f * d, mPaint);
+                    mRect.set(cx - 6.8f * d, cy + 1.4f * d, cx - 1.4f * d, cy + 6.8f * d);
+                    c.drawRoundRect(mRect, 1.2f * d, 1.2f * d, mPaint);
+                    c.drawLine(cx + 2.0f * d, cy + 2.0f * d, cx + 6.6f * d, cy + 2.0f * d, mPaint);
+                    c.drawLine(cx + 2.0f * d, cy + 6.4f * d, cx + 4.4f * d, cy + 6.4f * d, mPaint);
+                    c.drawLine(cx + 6.4f * d, cy + 4.4f * d, cx + 6.4f * d, cy + 6.6f * d, mPaint);
+                    break;
+                case RELOAD:
+                    mRect.set(cx - 6.2f * d, cy - 6.2f * d, cx + 6.2f * d, cy + 6.2f * d);
+                    c.drawArc(mRect, -50f, 290f, false, mPaint);
+                    mPath.moveTo(cx + 1.4f * d, cy - 7.6f * d);
+                    mPath.lineTo(cx + 5.6f * d, cy - 4.4f * d);
+                    mPath.lineTo(cx + 2.2f * d, cy - 1.2f * d);
+                    c.drawPath(mPath, mPaint);
+                    break;
+                case TRASH:
+                    c.drawLine(cx - 6.6f * d, cy - 4.4f * d, cx + 6.6f * d, cy - 4.4f * d, mPaint);
+                    mPath.moveTo(cx - 2.6f * d, cy - 4.4f * d);
+                    mPath.lineTo(cx - 2.0f * d, cy - 7.0f * d);
+                    mPath.lineTo(cx + 2.0f * d, cy - 7.0f * d);
+                    mPath.lineTo(cx + 2.6f * d, cy - 4.4f * d);
+                    c.drawPath(mPath, mPaint);
+                    mPath.rewind();
+                    mPath.moveTo(cx - 5.2f * d, cy - 4.4f * d);
+                    mPath.lineTo(cx - 4.4f * d, cy + 6.6f * d);
+                    mPath.lineTo(cx + 4.4f * d, cy + 6.6f * d);
+                    mPath.lineTo(cx + 5.2f * d, cy - 4.4f * d);
                     c.drawPath(mPath, mPaint);
                     break;
             }
