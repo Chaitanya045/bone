@@ -38,17 +38,31 @@ permissions: {}
 
 jobs:
   fetch:
-    name: Fetch Chromium and apply Bone
+    name: Fetch and build (incremental fast path)
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 360
     permissions:
       contents: read
       actions: read
+    env:
+      JOBS: "4"
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
       chromium: ${{ steps.ref.outputs.chromium }}
       based_on: ${{ steps.fetch.outputs.based_on }}
+      status: ${{ steps.fetch.outputs.based_on == '' && 'cold' || steps.build.outputs.status }}
+      apk_name: ${{ steps.package.outputs.apk_name }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
+      - name: Plan runner budget
+        run: |
+          now=$(date +%s)
+          {
+            echo "BONE_CI_START=$now"
+            # Stop 65 min before GitHub's 6 h limit so zstd pack + upload finishes safely.
+            echo "BONE_CI_DEADLINE=$((now + (360 - 65) * 60))"
+            echo "LOGS=$RUNNER_TEMP/bone-logs"
+          } >> "$GITHUB_ENV"
       - name: Checkout (SHA-256 compatible)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -127,12 +141,124 @@ jobs:
             echo "Full build: fresh Android Chromium checkout" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Pack source archive
+      - name: Download base run build (inline incremental)
+        id: base_out
+        if: steps.fetch.outputs.based_on != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bone-android-out-final.tar.zst
+          path: ${{ env.BONE_SCRATCH }}
+          run-id: ${{ steps.fetch.outputs.based_on }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Download base run build (resumable fallback)
+        id: base_out_fallback
+        if: steps.fetch.outputs.based_on != '' && steps.base_out.outcome != 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_RUN: ${{ steps.fetch.outputs.based_on }}
         run: |
+          rm -f "$BONE_SCRATCH/bone-android-out-final.tar.zst"
+          scripts/ci/download_artifact.sh "$BASE_RUN" bone-android-out-final.tar.zst "$BONE_SCRATCH/bone-android-out-final.tar.zst"
+
+      - name: Unpack base run build
+        if: steps.fetch.outputs.based_on != '' && (steps.base_out.outcome == 'success' || steps.base_out_fallback.outcome == 'success')
+        env:
+          BASE_RUN: ${{ steps.fetch.outputs.based_on }}
+        run: |
+          scripts/ci/archive.sh unpack "$BONE_SCRATCH/bone-android-out-final.tar.zst"
+          echo "Building incrementally inline on run $BASE_RUN's out/ci-arm64 (zero source roundtrip)" >> "$GITHUB_STEP_SUMMARY"
+          df -h /
+
+      - name: Report lost base
+        if: steps.fetch.outputs.based_on != '' && steps.base_out.outcome != 'success' && steps.base_out_fallback.outcome != 'success'
+        env:
+          BASE_RUN: ${{ steps.fetch.outputs.based_on }}
+        run: |
+          msg="base run $BASE_RUN lost its out/ci-arm64 (bone-android-out-final.tar.zst); building from scratch"
+          echo "::warning title=Lost base::$msg"
+          echo "**Lost base:** $msg" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build slice 1 (inline incremental)
+        id: build
+        if: steps.fetch.outputs.based_on != ''
+        run: scripts/ci/build_slice.sh "$LOGS"
+
+      - name: Package and verify APK
+        id: package
+        if: steps.build.outputs.status == 'finished'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_NAME: ${{ secrets.ANDROID_KEYSTORE_NAME }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: scripts/ci/package_apk.sh "$BONE_SCRATCH/apk-dist"
+
+      - name: Upload APK
+        if: steps.build.outputs.status == 'finished'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.BONE_SCRATCH }}/apk-dist/bone-arm64-v8a.apk
+          archive: false
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload checksums and mapping
+        if: steps.build.outputs.status == 'finished'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bone-android-meta
+          path: |
+            ${{ env.BONE_SCRATCH }}/apk-dist/SHA256SUMS.txt
+            ${{ env.BONE_SCRATCH }}/apk-dist/ChromePublic.apk.mapping
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Pack build for slice 2
+        if: steps.build.outputs.status == 'running'
+        run: |
+          scripts/ci/archive.sh pack-out "$BONE_SCRATCH/bone-android-out-1.tar.zst"
+          df -h / /mnt 2>/dev/null || df -h /
+
+      - name: Upload build for slice 2
+        if: steps.build.outputs.status == 'running'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.BONE_SCRATCH }}/bone-android-out-1.tar.zst
+          archive: false
+          overwrite: true
+          retention-days: 2
+          if-no-files-found: error
+
+      - name: Pack finished build base
+        if: steps.build.outputs.status == 'finished' && inputs.keep_base
+        run: scripts/ci/archive.sh pack-out "$BONE_SCRATCH/bone-android-out-final.tar.zst"
+
+      - name: Upload finished build base
+        if: steps.build.outputs.status == 'finished' && inputs.keep_base
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.BONE_SCRATCH }}/bone-android-out-final.tar.zst
+          archive: false
+          overwrite: true
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Pack source archive
+        if: steps.fetch.outputs.based_on == '' || steps.build.outputs.status == 'running' || inputs.keep_base
+        run: |
+          rm -f "$BONE_SCRATCH/bone-android-out-final.tar.zst" "$BONE_SCRATCH/bone-android-out-1.tar.zst"
           scripts/ci/archive.sh pack-source "$BONE_SCRATCH/bone-android-source.tar.zst"
           df -h / /mnt 2>/dev/null || df -h /
 
       - name: Upload source archive
+        if: steps.fetch.outputs.based_on == '' || steps.build.outputs.status == 'running' || inputs.keep_base
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ env.BONE_SCRATCH }}/bone-android-source.tar.zst
@@ -141,8 +267,39 @@ jobs:
           retention-days: ${{ inputs.keep_base && 14 || 3 }}
           if-no-files-found: error
 
+      - name: Summary (inline incremental)
+        if: always() && steps.fetch.outputs.based_on != ''
+        env:
+          STATUS: ${{ steps.build.outputs.status || 'failed' }}
+          PROGRESS: ${{ steps.build.outputs.progress || 'unknown' }}
+          APK_NAME: ${{ steps.package.outputs.apk_name }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+        run: |
+          {
+            echo "### Inline incremental build: $STATUS"
+            echo
+            echo "- Elapsed: $(( ($(date +%s) - BONE_CI_START) / 60 )) min"
+            echo "- Steps: $PROGRESS"
+            if [[ -n $APK_NAME ]]; then
+              f="$BONE_SCRATCH/apk-dist/$APK_NAME"
+              echo "- APK: \`$APK_NAME\`, $(du -h "$f" | cut -f1)"
+              echo "- SHA-256: \`$SHA256\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload logs (inline incremental)
+        if: always() && steps.fetch.outputs.based_on != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bone-android-logs-1
+          path: ${{ env.LOGS }}
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: ignore
+
   build-01:
     needs: [fetch]
+    if: needs.fetch.outputs.status == 'cold'
     uses: ./.github/workflows/android-build.yml
     secrets: inherit
     permissions:
@@ -156,7 +313,7 @@ jobs:
 
   build-02:
     needs: [fetch, build-01]
-    if: needs.build-01.outputs.status == 'running'
+    if: ${{ always() && !cancelled() && needs.fetch.result == 'success' && (needs.fetch.outputs.status == 'running' || needs.build-01.outputs.status == 'running') }}
     uses: ./.github/workflows/android-build.yml
     secrets: inherit
     permissions:

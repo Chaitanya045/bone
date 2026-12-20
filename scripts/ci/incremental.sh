@@ -25,12 +25,12 @@ TAR="$(command -v gtar || command -v tar)"
 archive="$SCRATCH/base-source.tar.zst"
 cleanup_archive=1
 if [[ -n ${BONE_BASE_ARCHIVE:-} && -f $BONE_BASE_ARCHIVE ]]; then
-  step "Verifying pre-downloaded base source archive"
-  if zstd -t -q "$BONE_BASE_ARCHIVE"; then
+  step "Checking pre-downloaded base source archive header"
+  if zstd -l "$BONE_BASE_ARCHIVE" >/dev/null 2>&1; then
     archive="$BONE_BASE_ARCHIVE"
     cleanup_archive=0
   else
-    echo "pre-downloaded archive $BONE_BASE_ARCHIVE failed integrity check; downloading fresh copy" >&2
+    echo "pre-downloaded archive $BONE_BASE_ARCHIVE failed header check; downloading fresh copy" >&2
     rm -f "$BONE_BASE_ARCHIVE"
   fi
 fi
@@ -55,18 +55,16 @@ fi
 
 old_chromium="$(tr -d '[:space:]' < CHROMIUM_VERSION)"
 
-# Bone's branding.py keeps .branding-pristine/ in the source archive, so
-# branding additions (or re-runs with only added lines) apply cleanly without
-# needing chromium/src/.git.
-branding_only_grew() {
-  local entry code path deleted
+# Bone's branding.py keeps .branding-pristine/ in the source archive, so any
+# branding change (counts, icons, strings, or file list updates) can re-apply
+# cleanly without needing chromium/src/.git.
+branding_only_changed() {
+  local entry path
+  [[ -d .branding-pristine ]] || { echo "missing .branding-pristine"; return 1; }
   while IFS= read -r entry; do
-    code="${entry:0:2}" path="${entry:3}"
+    path="${entry:3}"
     case "$path" in
-      branding/*) [[ $code == ' D' ]] || { echo "$entry"; return 1; } ;;
-      scripts/branding.py | scripts/apply_branding.sh)
-        deleted="$(git diff -R --numstat -- "$path" | awk '{ print $2 }')"
-        [[ $code == ' M' && $deleted == 0 ]] || { echo "$entry"; return 1; } ;;
+      branding/* | scripts/branding.py | scripts/apply_branding.sh) ;;
       *) echo "$entry"; return 1 ;;
     esac
   done <<<"$1"
@@ -75,15 +73,18 @@ branding_only_grew() {
 # shellcheck disable=SC2086
 changed_inputs="$(git status --porcelain=v1 --untracked-files=all --no-renames -- $BONE_FULL_BUILD_INPUTS)"
 rebrand=0
+old_branded="$SCRATCH/old-branded.txt"
+rm -f "$old_branded"
 if [[ -n $changed_inputs ]]; then
-  if not_grown="$(branding_only_grew "$changed_inputs")"; then
-    echo "only additions to branding since run $BASE: re-applying it"
+  if not_branding="$(branding_only_changed "$changed_inputs")"; then
+    echo "only branding inputs changed since run $BASE: re-applying branding incrementally"
     echo "$changed_inputs"
+    python3 -I scripts/branding.py list > "$old_branded" 2>/dev/null || : > "$old_branded"
     rebrand=1
   else
     echo "inputs of the fetch changed since run $BASE: a full build" >&2
     echo "$changed_inputs" >&2
-    echo "not an addition to branding: $not_grown" >&2
+    echo "not a branding-only change: $not_branding" >&2
     exit 3
   fi
 fi
@@ -171,6 +172,18 @@ rm -rf "$old_patches" "$upstream_touched" "$upstream_branded"
 
 if ((rebrand)); then
   step "Re-applying branding"
+  if [[ -f $old_branded ]]; then
+    new_branded="$SCRATCH/new-branded.txt"
+    python3 -I scripts/branding.py list > "$new_branded" 2>/dev/null || : > "$new_branded"
+    while IFS= read -r rel; do
+      [[ -n $rel ]] || continue
+      if ! grep -qxF "$rel" "$new_branded" && [[ -f ".branding-pristine/$rel" ]]; then
+        cp ".branding-pristine/$rel" "chromium/src/$rel"
+        echo "restored unbranded $rel"
+      fi
+    done < "$old_branded"
+    rm -f "$old_branded" "$new_branded"
+  fi
   scripts/apply_branding.sh || { echo "re-applying branding failed" >&2; exit 3; }
 fi
 

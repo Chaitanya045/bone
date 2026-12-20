@@ -28,26 +28,34 @@ echo "==> Machine"
 echo "CPUs: $(nproc), memory: $(free -g | awk '/^Mem:/ { print $2 }') GB"
 df -h / /mnt 2>/dev/null || df -h /
 
-echo "==> Freeing disk space"
-sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-  /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium \
-  /usr/local/lib/node_modules /opt/microsoft /opt/google /opt/az \
-  /usr/lib/jvm /usr/local/julia* /opt/hostedtoolcache/CodeQL \
-  /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby \
-  /usr/local/share/boost /usr/local/aws-cli /usr/local/share/vcpkg || true
-sudo docker image prune --all --force >/dev/null 2>&1 || true
+echo "==> Freeing disk space & installing packages (in parallel)"
+(
+  sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+    /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium \
+    /usr/local/lib/node_modules /opt/microsoft /opt/google /opt/az \
+    /usr/lib/jvm /usr/local/julia* /opt/hostedtoolcache/CodeQL \
+    /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby \
+    /usr/local/share/boost /usr/local/aws-cli /usr/local/share/vcpkg || true
+  sudo docker image prune --all --force >/dev/null 2>&1 || true
+) &
+cleanup_pid=$!
+
 sudo swapoff -a 2>/dev/null || true
 sudo rm -f /mnt/swapfile /swapfile /swapfile-bone || true
 
-echo "==> Packages"
-pkgs=(zstd librsvg2-bin)
-apt_sources="$RUNNER_TEMP/bone-apt-sources"
-"$(dirname "$0")/apt_sources.sh" /etc/apt "$apt_sources"
-apt_opts=(-o "Dir::Etc::SourceList=/dev/null" -o "Dir::Etc::SourceParts=$apt_sources"
-  -o Acquire::Retries=3)
-retry "apt-get update" sudo apt-get update -qq "${apt_opts[@]}"
-retry "apt-get install" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-  "${apt_opts[@]}" "${pkgs[@]}" >/dev/null
+pkgs=()
+command -v zstd >/dev/null 2>&1 || pkgs+=(zstd)
+command -v rsvg-convert >/dev/null 2>&1 || pkgs+=(librsvg2-bin)
+if ((${#pkgs[@]})); then
+  apt_sources="$RUNNER_TEMP/bone-apt-sources"
+  "$(dirname "$0")/apt_sources.sh" /etc/apt "$apt_sources"
+  apt_opts=(-o "Dir::Etc::SourceList=/dev/null" -o "Dir::Etc::SourceParts=$apt_sources"
+    -o Acquire::Retries=3)
+  retry "apt-get update" sudo apt-get update -qq "${apt_opts[@]}"
+  retry "apt-get install" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    "${apt_opts[@]}" "${pkgs[@]}" >/dev/null
+fi
+wait "$cleanup_pid" || true
 
 # 4 GB swap: keeps R8 Java shrinking and libchrome.so linking safe on 16 GB RAM.
 scratch="$RUNNER_TEMP"

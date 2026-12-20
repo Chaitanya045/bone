@@ -16,7 +16,7 @@ cd "$ROOT"
 
 pack() {
   mkdir -p "$(dirname "$FILE")"
-  tar --format=posix -cf - "$@" | zstd -T0 -3 -q -o "$FILE"
+  tar --format=posix -cf - "$@" | zstd -T0 -1 -q -o "$FILE"
   ls -lh "$FILE"
 }
 
