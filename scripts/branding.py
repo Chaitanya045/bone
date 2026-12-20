@@ -359,9 +359,14 @@ def apply():
     # upstream's file, not an already-branded one.
     holders = COPYRIGHT_MESSAGES.get(rel, [])
     new, count, bodies = rebrand_messages(pristine_text(rel), holders)
-    if count < expected:
-      problems.append(f'{rel}: {count} rewrites, expected at least {expected}')
-    elif count > expected:
+    # Tolerate small upstream point-release string churn (up to max(5, 10%))
+    # while still failing loudly if a file drops to 0 or loses a major chunk,
+    # and keeping ANCHORS / COPYRIGHT_MESSAGES / SHORTCUT_EDITS 100% strict.
+    min_allowed = max(1, expected - max(5, expected // 10))
+    if count < min_allowed:
+      problems.append(
+          f'{rel}: {count} rewrites, expected at least {min_allowed} (recorded {expected})')
+    elif count != expected:
       print(f'note       {rel}: {count} rewrites (recorded {expected}); '
             'update EXPECTED_REWRITES', file=sys.stderr)
     for name in ANCHORS.get(rel, []):

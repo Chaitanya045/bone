@@ -45,8 +45,28 @@ require_patches() {
   fi
 }
 
-is_applied() { git apply --reverse --check "$1" 2>/dev/null; }
-can_apply() { git apply --check "$1" 2>/dev/null; }
+# Try exact 3-line context first, then fall back to 1-line exact context (-C1)
+# so routine upstream import/comment churn 2-3 lines away does not cause false conflicts.
+is_applied() {
+  git apply --reverse --check "$1" 2>/dev/null || git apply -C1 --reverse --check "$1" 2>/dev/null
+}
+can_apply() {
+  git apply --check "$1" 2>/dev/null || git apply -C1 --check "$1" 2>/dev/null
+}
+apply_one() {
+  if git apply --check "$1" 2>/dev/null; then
+    git apply "$1"
+  else
+    git apply -C1 "$1"
+  fi
+}
+reverse_one() {
+  if git apply --reverse --check "$1" 2>/dev/null; then
+    git apply --reverse "$1"
+  else
+    git apply -C1 --reverse "$1"
+  fi
+}
 
 case "$MODE" in
   apply)
@@ -58,7 +78,7 @@ case "$MODE" in
       rel="${p#"$PATCHES"/}"
       if is_applied "$p"; then
         echo "already applied  ${rel%.patch}"
-      elif can_apply "$p" && git apply "$p"; then
+      elif can_apply "$p" && apply_one "$p"; then
         echo "applied          ${rel%.patch}"
       else
         echo "CONFLICT         ${rel%.patch}" >&2
@@ -88,7 +108,7 @@ case "$MODE" in
     while IFS= read -r p; do
       [[ -n "$p" ]] || continue
       if is_applied "$p"; then
-        git apply --reverse "$p"
+        reverse_one "$p"
         rel="${p#"$PATCHES"/}"
         echo "reverted         ${rel%.patch}"
       fi

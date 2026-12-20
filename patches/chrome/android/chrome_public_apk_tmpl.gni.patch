@@ -1,7 +1,16 @@
 diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
-index 1f3bd38b356c7e252c46aceebb8874e8e79c15b2..a997e3165c125a9ca0bf29e603bd27302a712a6e 100644
+index 1f3bd38b356c7e252c46aceebb8874e8e79c15b2..b75e0bd38547fb15236f920ca1480090f8e3795b 100644
 --- a/chrome/android/chrome_public_apk_tmpl.gni
 +++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -270,7 +270,7 @@ template("chrome_common_apk_or_module_tmpl") {
+     if (_is_test) {
+       aapt_locale_allowlist = chrome_test_apk_locales
+     } else {
+-      aapt_locale_allowlist = platform_pak_locales
++      aapt_locale_allowlist = [ "en-US", "en-GB" ]  # Bone: standalone APK English locales (~24 MB smaller resources.arsc).
+     }
+ 
+     resource_exclusion_regex = common_resource_exclusion_regex
 @@ -413,6 +413,7 @@ template("chrome_common_apk_or_module_tmpl") {
      if (defined(invoker.add_upstream_only_deps) &&
          invoker.add_upstream_only_deps) {

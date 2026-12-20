@@ -109,9 +109,11 @@ while IFS= read -r patch; do
   fi
   if git apply --check "$patch" 2>/dev/null; then
     echo "ok            $file"
+  elif git apply -C1 --check "$patch" 2>/dev/null; then
+    echo "ok (-C1)      $file"
   else
     echo "CONFLICT      $file"
-    git apply --check "$patch" || true
+    git apply -C1 --check "$patch" || true
     status=1
   fi
 done < <(find "$ROOT/patches" -name '*.patch' -type f | LC_ALL=C sort)

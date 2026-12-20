@@ -506,15 +506,16 @@ public final class BoneBrowser implements BoneChromeView.Host {
     private void updateNav() {
         if (mChromeView == null) return;
         Tab t = currentTab();
-        int lay = mLayouts.getActiveLayoutType();
-        boolean onPage = lay == LayoutType.BROWSING || lay == LayoutType.TOOLBAR_SWIPE;
         GURL u = pendingOrVisibleUrl(t);
-        if (t == null || !onPage || t.isNativePage() || isEmptyState(t)) mChromeView.dock().setNavState(BoneBar.NAV_RELOAD, false);
+        // Continuity principle: never visually dim/disable dock buttons on transient layout flips
+        // (e.g. LayoutType.BONE_SWITCHER during bar swipe-up/down). State belongs to the tab only.
+        if (t == null || t.isNativePage() || isEmptyState(t)) mChromeView.dock().setNavState(BoneBar.NAV_RELOAD, false);
         else if (t.isLoading() && u != null && !UrlUtilities.isNtpUrl(u)) mChromeView.dock().setNavState(BoneBar.NAV_STOP, true);
         else mChromeView.dock().setNavState(t.canGoForward() ? BoneBar.NAV_FORWARD : BoneBar.NAV_RELOAD, true);
     }
 
     private void navigate() {
+        if (mLayouts.getActiveLayoutType() != LayoutType.BROWSING) return;
         Tab t = mTabProvider.get();
         if (t == null) return;
         if (t.isLoading()) t.stopLoading();

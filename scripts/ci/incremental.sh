@@ -138,7 +138,15 @@ if [[ $old_chromium != "$new_chromium" ]]; then
 fi
 
 step "Updating Bone's upstream patches"
-apply() { GIT_CEILING_DIRECTORIES="$ROOT" git -C chromium/src apply "$@"; }
+apply_c() {
+  if GIT_CEILING_DIRECTORIES="$ROOT" git -C chromium/src apply --check "$@" 2>/dev/null; then
+    GIT_CEILING_DIRECTORIES="$ROOT" git -C chromium/src apply "$@"
+  elif GIT_CEILING_DIRECTORIES="$ROOT" git -C chromium/src apply -C1 --check "$@" 2>/dev/null; then
+    GIT_CEILING_DIRECTORIES="$ROOT" git -C chromium/src apply -C1 "$@"
+  else
+    return 1
+  fi
+}
 changed=0
 while IFS= read -r rel; do
   [[ -n $rel ]] || continue
@@ -147,8 +155,7 @@ while IFS= read -r rel; do
   if grep -qxF "$target" "$upstream_touched"; then
     # Upstream file was just replaced with pristine new version; re-apply new patch only.
     if [[ -f $n ]]; then
-      apply --check "$n" || { echo "can't apply patch $rel to updated upstream file" >&2; exit 3; }
-      apply "$n"
+      apply_c "$n" || { echo "can't apply patch $rel to updated upstream file" >&2; exit 3; }
       echo "re-applied $target (updated upstream)"
       changed=$((changed + 1))
     fi
@@ -156,12 +163,10 @@ while IFS= read -r rel; do
   fi
   if [[ -f $o && -f $n ]] && cmp -s "$o" "$n"; then continue; fi
   if [[ -f $o ]]; then
-    apply --reverse --check "$o" || { echo "can't reverse base patch $rel" >&2; exit 3; }
-    apply --reverse "$o"
+    apply_c --reverse "$o" || { echo "can't reverse base patch $rel" >&2; exit 3; }
   fi
   if [[ -f $n ]]; then
-    apply --check "$n" || { echo "can't apply patch $rel" >&2; exit 3; }
-    apply "$n"
+    apply_c "$n" || { echo "can't apply patch $rel" >&2; exit 3; }
   fi
   echo "updated $target"
   changed=$((changed + 1))

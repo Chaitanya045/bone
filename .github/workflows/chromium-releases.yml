@@ -1,4 +1,4 @@
-# Watches Chromium's Android releases (Stable and Beta) for Bone.
+# Watches Chromium's Android Stable releases for Bone.
 #
 # Every 6 hours (or on manual dispatch):
 #   1. Checks chromiumdash for newer Android Stable milestones and point releases
@@ -16,9 +16,6 @@
 #      records the failure on the `chromium-update` issue (avoiding 6 h retry
 #      loops until a fix is pushed), and FAILS this workflow so GitHub notifies
 #      you to fix it.
-#
-# Also maintains a report-only `chromium-next-beta` early-warning issue (~4
-# weeks before the next milestone reaches Stable).
 name: Chromium releases
 
 on:

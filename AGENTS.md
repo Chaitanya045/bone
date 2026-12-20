@@ -46,8 +46,9 @@ patch that is needed is a short call into `//bone`, never copied upstream logic.
 (Vanadium, Cromite, Brave, ungoogled-chromium) are the exception: keep them unchanged with source and reason, so a
 break is fixed by taking the source's refreshed copy.
 
-Feel is the product: motion follows the finger, is interruptible, and is judged on a device in motion, not from
-screenshots or from code that compiles.
+Feel is the product: motion follows the finger, is interruptible, preserves visual continuity (see
+[gestures/continuity-principles.md](.agents/notes/gestures/continuity-principles.md) — never flash, dim, or recolor
+a surface mid-gesture), and is judged on a device in motion, not from screenshots or from code that compiles.
 
 ## Working here
 

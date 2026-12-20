@@ -594,13 +594,7 @@ def cmd_check(args):
       or bool(args.target)
   )
 
-  # 1. Early-warning Next Beta issue (report-only; never blocks/fails).
-  try:
-    update_next_beta_issue(args, pin, releases, patches_tree)
-  except Exception as e:  # pylint: disable=broad-except
-    print('update_next_beta_issue failed (non-fatal): %r' % (e,), file=sys.stderr)
-
-  # 2. Main Chromium update check & auto-nightly decision.
+  # Track latest Stable Android releases only (no Beta early-warning issues).
   if args.target:
     now_ms = int(time.time() * 1000)
     matched = [r for r in releases if r.version == args.target]

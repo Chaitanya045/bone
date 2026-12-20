@@ -47,6 +47,13 @@ use_v8_context_snapshot = false
 # Stable channel: Developer options row hidden (shown for CHANNEL <= DEV), no
 # strict-mode checks, no trace-event bytecode rewriting or Java location
 # rewriting. The package id is set below, so the channel adds no suffix.
+# Size optimizations: -Oz on Clang, drop unused Android XR/VR, and skip
+# pseudolocales / empty gender stubs.
+optimize_for_size = true
+enable_arcore = false
+enable_cardboard = false
+enable_pseudolocales = false
+translate_genders = false
 android_channel = "stable"
 # Official default is already "off"; explicit so lint/errorprone never run here.
 android_static_analysis = "off"

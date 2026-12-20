@@ -22,6 +22,14 @@ v8_symbol_level = 0
 # Skip host Blink rebuild for V8 context snapshots (~28k extra steps).
 include_both_v8_snapshots = false
 use_v8_context_snapshot = false
+# Size optimizations safe for 16 GB free CI runners (no extra link RAM):
+# -Oz on Clang (~20-30 MB smaller libchrome.so), drop unused Android XR/VR
+# (~5-8 MB), and skip pseudolocales / empty gender stubs.
+optimize_for_size = true
+enable_arcore = false
+enable_cardboard = false
+enable_pseudolocales = false
+translate_genders = false
 android_channel = "stable"
 android_static_analysis = "off"
 treat_warnings_as_errors = false

@@ -1,23 +1,15 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
-index eff2e1a2f9345a37e4ad0f23649d48862315425f..6ee6968c4f5f54796f5c7a3470e0ca1ac9749d51 100644
+index eff2e1a2f9345a37e4ad0f23649d48862315425f..1e94556b91d9e0c3335b5354728c8210f7696600 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/StaticLayout.java
-@@ -14,6 +14,7 @@ import androidx.annotation.VisibleForTesting;
- 
- import org.chromium.base.Callback;
- import org.chromium.base.supplier.NonNullObservableSupplier;
-+import org.chromium.bone.BoneThumbnails;
- import org.chromium.build.annotations.NullMarked;
- import org.chromium.build.annotations.Nullable;
- import org.chromium.cc.input.BrowserControlsState;
-@@ -347,7 +348,9 @@ public class StaticLayout extends Layout {
+@@ -347,7 +347,9 @@ public class StaticLayout extends Layout {
          // May be called when inactive. Prevent this from updating until the layout is shown.
          if (!isActive()) return;
  
 -        updateCacheVisibleIdsAndPrimary(Collections.emptyList(), tabId);
 +        // Bone: keep immediate neighbour tabs in visible_ids_ so GPU cache stays warm for swipes.
 +        updateCacheVisibleIdsAndPrimary(
-+                BoneThumbnails.visibleIds(mTabModelSelector, tabId, true), tabId);
++                org.chromium.bone.BoneThumbnails.visibleIds(mTabModelSelector, tabId, true), tabId);
      }
  
      private void setStaticTab(Tab tab) {

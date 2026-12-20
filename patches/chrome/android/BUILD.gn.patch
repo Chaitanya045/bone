@@ -1,5 +1,5 @@
 diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
-index 33a1301e5329432e8579ee6f945a2faa0bf2c288..45c9947632af18a446ede75111e17f37ac49857f 100644
+index 33a1301e5329432e8579ee6f945a2faa0bf2c288..9c6fb71c2dc19065cfc4670a7c473b1d09790999 100644
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
 @@ -26,6 +26,7 @@ if (_is_default_toolchain) {
@@ -10,6 +10,15 @@ index 33a1301e5329432e8579ee6f945a2faa0bf2c288..45c9947632af18a446ede75111e17f37
    import("//chrome/android/feed/feed_java_sources.gni")
    import("//chrome/android/modules/chrome_bundle_tmpl.gni")
    import("//chrome/browser/commerce/price_tracking/android/java_sources.gni")
+@@ -100,7 +101,7 @@ if (_is_default_toolchain) {
+   }
+ 
+   generate_ui_locale_resources("ui_locale_string_resources") {
+-    ui_locales = platform_pak_locales
++    ui_locales = [ "en-US", "en-GB" ]  # Bone: standalone APK English locales.
+   }
+ 
+   # Resources which are needed in the base module manifest's application tag
 @@ -318,6 +319,7 @@ if (_is_default_toolchain) {
        "//base:tristate_java",
        "//base:virtual_document_path_java",
@@ -26,6 +35,15 @@ index 33a1301e5329432e8579ee6f945a2faa0bf2c288..45c9947632af18a446ede75111e17f37
  
      resources_package = "org.chromium.chrome"
  
+@@ -1935,7 +1938,7 @@ if (_is_default_toolchain) {
+     }
+ 
+     android_locale_pak_assets("${_variant}_locale_pak_assets") {
+-      locales = platform_pak_locales
++      locales = [ "en-US", "en-GB" ]  # Bone: standalone APK English locales (~46 MB smaller APK).
+       paks_dir = "$target_gen_dir/${_variant}_paks/locales"
+       deps = [ ":${_variant}_paks" ]
+     }
 @@ -2117,6 +2120,7 @@ if (_is_default_toolchain) {
    chrome_public_apk_or_module_tmpl("chrome_public_apk") {
      target_type = "android_apk"

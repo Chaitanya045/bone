@@ -1,21 +1,13 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
-index d70524d7842c506f3bad2c4f892df17164e09f65..f9194b78a945ef66b614b6c7cd924fa9f8748ea2 100644
+index d70524d7842c506f3bad2c4f892df17164e09f65..52eb8387e36ab0a39dc9edfb27fed4e637c3e365 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
-@@ -74,6 +74,7 @@ import org.chromium.base.supplier.SettableNullableObservableSupplier;
- import org.chromium.base.supplier.SupplierUtils;
- import org.chromium.build.annotations.Initializer;
- import org.chromium.build.annotations.MonotonicNonNull;
-+import org.chromium.bone.BoneBrowser;
- import org.chromium.build.annotations.NullMarked;
- import org.chromium.build.annotations.Nullable;
- import org.chromium.build.annotations.RequiresNonNull;
-@@ -2913,6 +2914,9 @@ public abstract class ChromeActivity extends AsyncInitializationActivity
+@@ -2913,6 +2913,9 @@ public abstract class ChromeActivity extends AsyncInitializationActivity
                  && swipeHandler != null) {
              controlContainer.setSwipeHandler(swipeHandler);
          }
 +        // Bone: the bar's buttons, the address bubble and the search modes.
-+        BoneBrowser.attach(
++        org.chromium.bone.BoneBrowser.attach(
 +                this, layoutManager, urlBar, controlContainer, swipeHandler, mRootUiCoordinator);
  
          mActivityTabProvider.setLayoutStateProvider(layoutManager);
