@@ -43,7 +43,7 @@ public class BoneInitHook implements ApplicationInitHook {
      * Full-size thumbnails TabContentManager keeps (upstream default_thumbnail_cache_size: 2).
      * Holds both adjacent tabs for instant horizontal swipe plus cards for the switcher.
      */
-    static final int THUMBNAIL_CACHE_SIZE = 6;
+    static final int THUMBNAIL_CACHE_SIZE = 8;
 
     @Override
     public void onAttachBaseContext(boolean isBrowserProcess, boolean isIsolatedProcess) {

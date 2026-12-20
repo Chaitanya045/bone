@@ -1,5 +1,5 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java b/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
-index d191ff6706f1b0552bd358e4f7bd68b174b6a435..85f9f8a35c8a28c2db73f05e2586978c9200dfba 100644
+index d191ff6706f1b0552bd358e4f7bd68b174b6a435..613b15bfbe2530ef1c4812104055185edf927273 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
 @@ -28,6 +28,7 @@ import org.chromium.base.supplier.MonotonicObservableSupplier;
@@ -10,15 +10,15 @@ index d191ff6706f1b0552bd358e4f7bd68b174b6a435..85f9f8a35c8a28c2db73f05e2586978c
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.R;
-@@ -299,6 +300,11 @@ public class NativePageFactory {
-                         mEdgeToEdgeControllerSupplier);
-             }
- 
-+            NativePage empty = // Bone: zero-flash empty state instead of Chrome's heavy NTP.
+@@ -289,6 +290,11 @@ public class NativePageFactory {
+                             mBrowserControlsManager,
+                             mTabModelSelector,
+                             mEdgeToEdgeControllerSupplier);
++            NativePage empty = // Bone: zero-flash empty state (regular & private) instead of Chrome's NTP.
 +                    BoneEmptyTabPage.maybeCreate(
-+                            nativePageHost, DeviceFormFactor.isWindowOnTablet(mWindowAndroid));
++                            nativePageHost, tab.isIncognito(), DeviceFormFactor.isWindowOnTablet(mWindowAndroid));
 +            if (empty != null) return empty;
 +
-             return new NewTabPage(
-                     mActivity,
-                     mBrowserControlsManager,
+             if (tab.isIncognito()) {
+                 return new IncognitoNewTabPage(
+                         mActivity,

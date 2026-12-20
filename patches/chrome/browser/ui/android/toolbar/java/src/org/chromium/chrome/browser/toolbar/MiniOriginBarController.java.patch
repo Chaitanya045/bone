@@ -1,0 +1,20 @@
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/MiniOriginBarController.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/MiniOriginBarController.java
+index b5aac1ae0d1851e2c64c8adb3bf85865c9579967..777c18d4ac9f64254afdf8debe020adf6a93b1d5 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/MiniOriginBarController.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/MiniOriginBarController.java
+@@ -25,6 +25,7 @@ import androidx.core.view.WindowInsetsCompat;
+ import org.chromium.base.Callback;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
++import org.chromium.bone.BoneBar;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.browser_controls.BrowserControlsSizer;
+@@ -297,6 +298,7 @@ public class MiniOriginBarController implements Observer {
+     }
+ 
+     private void updateMiniOriginBarState(@MiniOriginEvent int event) {
++        if (BoneBar.floatingBottomBar(mContext)) return; // Bone: floating dock replaces mini origin bar.
+         @MiniOriginState int newMiniOriginState = getNewMiniOriginState(event);
+         if (newMiniOriginState == mMiniOriginBarState) return;
+ 

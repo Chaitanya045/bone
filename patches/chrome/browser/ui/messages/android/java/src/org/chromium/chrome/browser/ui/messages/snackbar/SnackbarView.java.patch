@@ -1,16 +1,17 @@
 diff --git a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
-index 713a12178a6a188491485ad63b6ba9155286ab81..f4e7d580dd6e34ed93f81bc60305af82c7437db5 100644
+index 713a12178a6a188491485ad63b6ba9155286ab81..859ad99906e056ece5c719f68cbac1b11fc0c0b1 100644
 --- a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
 +++ b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
-@@ -31,6 +31,7 @@ import androidx.core.view.ViewCompat;
+@@ -31,6 +31,8 @@ import androidx.core.view.ViewCompat;
  
  import org.chromium.base.Callback;
  import org.chromium.base.supplier.NonNullObservableSupplier;
++import org.chromium.bone.BoneBar;
 +import org.chromium.bone.BoneToast;
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarSwipeHandler.Delegate;
-@@ -205,6 +206,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+@@ -205,6 +207,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
  
      public void show() {
          addToParent();
@@ -18,21 +19,48 @@ index 713a12178a6a188491485ad63b6ba9155286ab81..f4e7d580dd6e34ed93f81bc60305af82
          mIsFullscreenSupplier.addSyncObserver(mIsFullscreenObserver);
          KeyboardVisibilityDelegate.getInstance()
                  .addKeyboardVisibilityListener(mKeyboardVisibilityListener);
-@@ -281,6 +283,13 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+@@ -225,6 +228,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+                             int oldRight,
+                             int oldBottom) {
+                         mContainerView.removeOnLayoutChangeListener(this);
++                        if (BoneToast.animateShow(mContainerView)) return; // Bone
+                         mContainerView.setTranslationY(getYPositionForMoveAnimation());
+                         Animator animator =
+                                 ObjectAnimator.ofFloat(mContainerView, View.TRANSLATION_Y, 0);
+@@ -255,9 +259,11 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+             moveAnimator.playTogether(
+                     translate, ObjectAnimator.ofFloat(mContainerView, View.ALPHA, 0));
+         } else {
+-            moveAnimator.play(
+-                    ObjectAnimator.ofFloat(
+-                            mContainerView, View.TRANSLATION_Y, getYPositionForMoveAnimation()));
++            if (!BoneToast.playDismissAnimator(mContainerView, moveAnimator)) { // Bone
++                moveAnimator.play(
++                        ObjectAnimator.ofFloat(
++                                mContainerView, View.TRANSLATION_Y, getYPositionForMoveAnimation()));
++            }
+         }
+ 
+         mIsAnimating = true;
+@@ -280,7 +286,17 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+      * ensure its maximum width.
       */
      void adjustViewPosition() {
++        if (mIsBeingDragged && BoneBar.isInstalledIn(mContainerView.getContext())) { // Bone
++            Pair<Float, Float> translate = mSnackbarSwipeHandler.getTranslateData();
++            mContainerView.setTranslationX(translate.first);
++            float maxX = Math.max(1f, getMaximumTranslateX());
++            mContainerView.setAlpha(Math.max(0.25f, 1f - Math.abs(translate.first) / maxX * 0.75f));
++            return;
++        }
          FrameLayout.LayoutParams lp = getLayoutParams();
-+        if (BoneToast.position(mParent, mContainerView, lp)) {
-+            if (mIsBeingDragged) {
-+                Pair<Float, Float> translate = mSnackbarSwipeHandler.getTranslateData();
-+                mContainerView.setTranslationX(translate.first);
-+            }
++        if (BoneToast.position(mParent, mContainerView, lp, mIsFullscreenSupplier.get())) { // Bone
 +            return;
 +        }
          int targetWidth = Math.min(mMaxWidth, mParent.getWidth() - 2 * mSnackbarMargin);
          boolean isFullscreen = mIsFullscreenSupplier.get();
          int keyboardHeight =
-@@ -490,6 +499,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+@@ -490,6 +506,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
          } else {
              mProfileImageView.setVisibility(View.GONE);
          }
@@ -40,7 +68,7 @@ index 713a12178a6a188491485ad63b6ba9155286ab81..f4e7d580dd6e34ed93f81bc60305af82
          return isNewSnackbar;
      }
  
-@@ -528,6 +538,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+@@ -528,6 +545,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
  
      private void updateBottomMargin(int additionalBottomMarginPx) {
          FrameLayout.LayoutParams lp = getLayoutParams();

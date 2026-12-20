@@ -2,35 +2,24 @@
 # Use of this source code is governed by the MIT license that can be found in
 # the LICENSE file.
 
-# Bone Java compiled into //chrome/android:chrome_java itself (chrome/android/
-# BUILD.gn imports this file and adds the lists to chrome_java and its JNI). These classes
-# extend chrome_java's own types (compositor Layout, LayoutTab), and chrome_java
-# calls them from LayoutManagerChrome, so a separate //bone target would be a
-# dependency cycle. Adding a file here needs no upstream change.
 bone_chrome_java_sources = [
   "//bone/android/java/src/org/chromium/bone/BoneAppMenu.java",
   "//bone/android/java/src/org/chromium/bone/BoneBrowser.java",
-  "//bone/android/java/src/org/chromium/bone/BoneChromeView.java",
   "//bone/android/java/src/org/chromium/bone/BoneContextMenu.java",
-  "//bone/android/java/src/org/chromium/bone/BoneControlCenter.java",
-  "//bone/android/java/src/org/chromium/bone/BoneDockView.java",
   "//bone/android/java/src/org/chromium/bone/BoneDownloadsSheet.java",
   "//bone/android/java/src/org/chromium/bone/BoneEmptyTabPage.java",
-  "//bone/android/java/src/org/chromium/bone/BoneHaptics.java",
   "//bone/android/java/src/org/chromium/bone/BoneHistorySheet.java",
-  "//bone/android/java/src/org/chromium/bone/BoneMenu.java",
-  "//bone/android/java/src/org/chromium/bone/BonePinDockView.java",
-  "//bone/android/java/src/org/chromium/bone/BonePinStore.java",
-  "//bone/android/java/src/org/chromium/bone/BoneQrSheet.java",
-  "//bone/android/java/src/org/chromium/bone/BoneSearchController.java",
   "//bone/android/java/src/org/chromium/bone/BoneSettings.java",
-  "//bone/android/java/src/org/chromium/bone/BoneSpring.java",
   "//bone/android/java/src/org/chromium/bone/BoneSwitcherLayout.java",
   "//bone/android/java/src/org/chromium/bone/BoneSwitcherSceneLayer.java",
   "//bone/android/java/src/org/chromium/bone/BoneThumbnails.java",
+  "//bone/android/java/src/org/chromium/bone/qr/BoneQrSheet.java",
+  "//bone/android/java/src/org/chromium/bone/shell/BoneChromeView.java",
+  "//bone/android/java/src/org/chromium/bone/shell/BoneControlCenter.java",
+  "//bone/android/java/src/org/chromium/bone/shell/BoneDockView.java",
+  "//bone/android/java/src/org/chromium/bone/shell/BoneSearchController.java",
+  "//bone/android/java/src/org/chromium/bone/switcher/BonePinStore.java",
 ]
 
-# Java above with native methods, added to //chrome/android:chrome_jni_headers
-# (a second generate_jni srcjar in chrome_java would clash on GEN_JNI).
 bone_chrome_jni_sources =
     [ "//bone/android/java/src/org/chromium/bone/BoneSwitcherSceneLayer.java" ]

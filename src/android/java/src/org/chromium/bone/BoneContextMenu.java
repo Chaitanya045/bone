@@ -33,7 +33,8 @@ public final class BoneContextMenu {
                     R.id.contextmenu_open_in_incognito_window,
                     // Reading list duplicates bookmarks.
                     R.id.contextmenu_read_later,
-                    // Sync, and Google Translate without a key.
+                    // Sync, Google Help, and Google Translate without a key.
+                    R.id.contextmenu_learn_more,
                     R.id.contextmenu_send_tab_to_self,
                     R.id.contextmenu_translate);
 
