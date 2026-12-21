@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
-index 5a43e590c74c92816e5473150f7023bf86986d68..603e491859f70512f7deecc845e1693c54f60218 100644
+index 5a43e590c74c92816e5473150f7023bf86986d68..efa20330fba7c431b5a9fb0be5a1d580e23c15c2 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
 +++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
 @@ -25,6 +25,8 @@ import org.chromium.base.metrics.RecordHistogram;
@@ -27,18 +27,25 @@ index 5a43e590c74c92816e5473150f7023bf86986d68..603e491859f70512f7deecc845e1693c
          mIsFormFieldFocusedObserver =
                  (focused) -> updateCurrentPosition(/* prefStateChanged= */ false);
          mIsFindInPageShowingObserver = (showing) -> updateCurrentPosition();
-@@ -323,7 +332,9 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -318,12 +327,15 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+ 
+                     @Override
+                     public int getScrollBehavior() {
+-                        return LayerScrollBehavior.DEFAULT_SCROLL_OFF;
++                        return BoneBar.isInstalledIn(mControlContainer.getView().getContext())
++                                ? LayerScrollBehavior.NEVER_SCROLL_OFF
++                                : LayerScrollBehavior.DEFAULT_SCROLL_OFF;
+                     }
  
                      @Override
                      public int getHeight() {
 -                        return mControlContainerHeight;
-+                        return BoneBar.floatingBottomBar(mControlContainer.getView().getContext())
-+                                ? 0
-+                                : mControlContainerHeight;
++                        return BoneBar.bottomReservedHeightPx(
++                                mControlContainer.getView().getContext(), mControlContainerHeight);
                      }
  
                      @Override
-@@ -461,6 +472,12 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -461,6 +473,15 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
                  mControlContainerTranslationCallback);
          mKeyboardHeightSupplier.addSyncObserverAndPostIfNonNull(mKeyboardHeightToolbarCallback);
          mKeyboardHeightSupplier.addSyncObserverAndPostIfNonNull(mKeyboardHeightProgressBarCallback);
@@ -48,18 +55,22 @@ index 5a43e590c74c92816e5473150f7023bf86986d68..603e491859f70512f7deecc845e1693c
 +                    updateViewOffset(mBottomToolbarLayer, mControlContainer.getView());
 +                    updateViewOffset(mProgressBarLayer, mToolbarProgressBarContainer);
 +                });
++        BoneBar.registerHeightRefresher(
++                mControlContainer.getView().getContext(),
++                () -> mBottomControlsStacker.requestLayerUpdate(true));
  
          // Set up observer to handle edge-to-edge changes.
          mIsNtpThemeCustomizationEnabledByPolicy =
-@@ -518,6 +535,7 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -518,6 +539,8 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
          mTopInsetProvider.removeObserver(mTopInsetProviderObserver);
          mBottomSheetController.removeObserver(mBottomSheetObserver);
          mBrowserControlsSizer.removeObserver(mBrowserControlsObserver);
 +        BoneImeSync.unbind(mControlContainer.getView()); // Bone: release Activity reference.
++        BoneBar.registerHeightRefresher(mControlContainer.getView().getContext(), null);
          if (mAndroidControlsHidingToken != TokenHolder.INVALID_TOKEN) {
              mBrowserControlsSizer.releaseAndroidControlsHidingToken(mAndroidControlsHidingToken);
              mAndroidControlsHidingToken = TokenHolder.INVALID_TOKEN;
-@@ -716,6 +734,10 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -716,6 +739,10 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
              boolean doesUserPreferTopToolbar,
              @ControlsPosition int currentPosition) {
          @ControlsPosition int newControlsPosition;
@@ -70,7 +81,7 @@ index 5a43e590c74c92816e5473150f7023bf86986d68..603e491859f70512f7deecc845e1693c
          if (ntpShowing
                  || tabSwitcherShowing
                  || isOmniboxFocused
-@@ -759,9 +781,18 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -759,9 +786,18 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
      }
  
      private void updateViewOffset(BottomControlsLayerWithOffset layer, View viewForLayer) {
@@ -91,7 +102,7 @@ index 5a43e590c74c92816e5473150f7023bf86986d68..603e491859f70512f7deecc845e1693c
          int chinHeight =
                  mBottomControlsStacker.isLayerVisible(LayerType.BOTTOM_CHIN)
                          ? mBottomControlsStacker.getHeightFromLayerToBottom(LayerType.BOTTOM_CHIN)
-@@ -770,7 +801,7 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -770,7 +806,7 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
          // remove the chin's height from the final offset.
          boolean chinVisibleWithAccessory =
                  mKeyboardAccessoryHeightSupplier.get() > 0 && chinHeight > 0;
@@ -100,7 +111,7 @@ index 5a43e590c74c92816e5473150f7023bf86986d68..603e491859f70512f7deecc845e1693c
              layerYOffset += chinHeight;
          }
  
-@@ -782,8 +813,25 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -782,8 +818,25 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
  
              int keyboardHeight = windowInsetsCompat.getInsets(WindowInsetsCompat.Type.ime()).bottom;
  
@@ -128,7 +139,7 @@ index 5a43e590c74c92816e5473150f7023bf86986d68..603e491859f70512f7deecc845e1693c
                  keyboardHeight = 0;
              }
  
-@@ -905,6 +953,7 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+@@ -905,6 +958,7 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
          // the status bar inset via mControlContainer.topMargin. Only add internal toolbar top
          // padding when there is no top scalp (tabShouldDrawFullTopEdgeToEdge(), e.g. NTP with
          // customized background).

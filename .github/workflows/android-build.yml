@@ -25,6 +25,16 @@ on:
         required: false
         default: ""
         type: string
+      version_name:
+        description: Bone Android versionName built into the APK
+        required: false
+        default: ""
+        type: string
+      version_code:
+        description: Bone Android versionCode built into the APK
+        required: false
+        default: ""
+        type: string
     outputs:
       status:
         description: finished, or running when the next slice must continue
@@ -51,6 +61,8 @@ jobs:
       sha256: ${{ steps.package.outputs.sha256 }}
     env:
       BONE_SHA: ${{ inputs.sha }}
+      BONE_VERSION_NAME: ${{ inputs.version_name }}
+      BONE_VERSION_CODE: ${{ inputs.version_code }}
       SLICE: ${{ inputs.slice }}
       JOBS: "4"
     steps:

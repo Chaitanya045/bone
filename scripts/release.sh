@@ -38,3 +38,9 @@ else
 fi
 
 gh "${ARGS[@]}"
+
+# Clean up any superseded prereleases for this exact stable version (e.g. v0.3.2-nightly*).
+for pre in $(gh release list --limit 30 --json tagName,isPrerelease --jq ".[] | select(.isPrerelease and (.tagName | startswith(\"${TAG}-nightly\"))) | .tagName" 2>/dev/null || true); do
+  echo "Cleaning up superseded nightly prerelease: $pre"
+  gh release delete "$pre" --yes --cleanup-tag || true
+done

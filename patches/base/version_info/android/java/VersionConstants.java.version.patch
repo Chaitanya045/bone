@@ -1,0 +1,12 @@
+diff --git a/base/version_info/android/java/VersionConstants.java.version b/base/version_info/android/java/VersionConstants.java.version
+index 0d895fe2483099e2d240581f738a063d344aec91..9af2a9b1b0e52fecfa68254dfb502a259b8070e0 100644
+--- a/base/version_info/android/java/VersionConstants.java.version
++++ b/base/version_info/android/java/VersionConstants.java.version
+@@ -14,6 +14,7 @@ public class VersionConstants {
+     @SuppressWarnings({"ComplexBooleanConstant", "IdentityBinaryExpression"})
+     public static final boolean IS_OFFICIAL_BUILD = @OFFICIAL_BUILD@ == 1;
+ 
++    public static final String PRODUCT_VERSION = "@MAJOR@.@MINOR@.@BUILD@.@PATCH@";
+     public static final int PRODUCT_MAJOR_VERSION = @MAJOR@;
+     public static final int PRODUCT_BUILD_VERSION = @BUILD@;
+ 

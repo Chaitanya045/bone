@@ -54,6 +54,18 @@ if [[ -n $BT ]]; then
     echo "$badging" | grep -E "^package:|^sdkVersion:|^native-code:" || true
     grep -q "name='org.bone.browser'" <<<"$badging" || { echo "unexpected package id" >&2; exit 1; }
     grep -q "arm64-v8a" <<<"$badging" || { echo "missing arm64-v8a ABI" >&2; exit 1; }
+    if [[ -n ${BONE_VERSION_NAME:-} ]]; then
+      grep -q "versionName='$BONE_VERSION_NAME'" <<<"$badging" || {
+        echo "APK versionName mismatch (expected '$BONE_VERSION_NAME')" >&2
+        exit 1
+      }
+    fi
+    if [[ -n ${BONE_VERSION_CODE:-} ]]; then
+      grep -q "versionCode='$BONE_VERSION_CODE'" <<<"$badging" || {
+        echo "APK versionCode mismatch (expected '$BONE_VERSION_CODE')" >&2
+        exit 1
+      }
+    fi
   fi
   if [[ -x "$BT/apksigner" ]]; then
     "$BT/apksigner" verify --print-certs "$DIST/$ASSET_NAME" | head -n 6

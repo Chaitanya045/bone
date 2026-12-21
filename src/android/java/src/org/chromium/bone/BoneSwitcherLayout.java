@@ -1468,8 +1468,8 @@ public class BoneSwitcherLayout extends Layout {
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mRect = new RectF();
         private final BoneMotion.Vel mVel = new BoneMotion.Vel(85L);
-        private float mDownX, mStartBp;
-        private boolean mDragging;
+        private float mDownX, mDownY, mStartBp;
+        private boolean mDragging, mSwipedUpForCard;
 
         SegmentPillView(Context ctx, float dp) {
             super(ctx);
@@ -1501,13 +1501,24 @@ public class BoneSwitcherLayout extends Layout {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) {
                 mDragging = false;
+                mSwipedUpForCard = false;
                 mDownX = e.getRawX();
+                mDownY = e.getRawY();
                 mVel.reset(); mVel.add(mDownX, e.getEventTime());
                 return true;
             }
             mVel.add(e.getRawX(), e.getEventTime());
             if (a == MotionEvent.ACTION_MOVE) {
+                if (mSwipedUpForCard) return true;
                 float dx = e.getRawX() - mDownX;
+                float dy = e.getRawY() - mDownY;
+                // Second swipe-up from Recent Tabs bottom bar opens the Control Center / Settings card.
+                if (!mDragging && dy < -Math.max(mSlop * 2f, 24f * mDp) && Math.abs(dy) > Math.abs(dx) * 1.25f) {
+                    mSwipedUpForCard = true;
+                    BoneUiKit.hapticTick(this);
+                    BoneBrowser.openControlCenterFrom(mTabModelSelector);
+                    return true;
+                }
                 if (!mDragging && Math.abs(dx) > mSlop) {
                     mDragging = mPillDragging = mBucketScrubbing = true;
                     mStartBp = mBucketPos.pos();
@@ -1527,7 +1538,9 @@ public class BoneSwitcherLayout extends Layout {
             }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 boolean wasDrag = mDragging;
-                mDragging = mPillDragging = mBucketScrubbing = false;
+                boolean wasUp = mSwipedUpForCard;
+                mDragging = mPillDragging = mBucketScrubbing = mSwipedUpForCard = false;
+                if (wasUp) return true;
                 if (wasDrag) {
                     float vb = BoneMotion.clamp(mVel.velocity() / segW(), -12f, 12f);
                     int target = a == MotionEvent.ACTION_CANCEL ? mBucket

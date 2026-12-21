@@ -7,13 +7,16 @@ package org.chromium.bone;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.Window;
 
 import org.chromium.bone.qr.BoneQrScanner;
 import org.chromium.bone.qr.BoneQrSheet;
 import org.chromium.bone.shell.BoneChromeView;
 import org.chromium.bone.shell.BoneControlCenter;
 import org.chromium.bone.shell.BoneDockView;
+import org.chromium.bone.shell.BoneFindBar;
 import org.chromium.bone.shell.BoneSearchController;
 import org.chromium.bone.switcher.BonePinStore;
 import org.chromium.bone.switcher.DeckGeometry;
@@ -82,6 +85,7 @@ public final class BoneBrowser implements BoneChromeView.Host {
 
     private @Nullable BoneChromeView mChromeView;
     private @Nullable BoneSearchController mSearch;
+    private @Nullable BoneFindBar mFindBar;
     private @Nullable BoneQrSheet mQrSheet;
     private @Nullable BoneControlCenter mControlCenter;
     private @Nullable GestureListenerManager mScrollManager;
@@ -116,20 +120,14 @@ public final class BoneBrowser implements BoneChromeView.Host {
         }
     }
 
+    // Docked bottom bar never auto-hides on scroll (manual two-finger swipe down only).
     private final GestureStateListener mScrollListener = new GestureStateListener() {
-        @Override public void onScrollStarted(int y, int extentY, boolean up) {
-            if (mChromeView == null) return;
-            if (!up && extentY > 0) mChromeView.setScrollCollapsed(true);
-            else if (up) mChromeView.setScrollCollapsed(false);
-        }
-        @Override public void onVerticalScrollDirectionChanged(boolean up, float ratio) {
-            if (mChromeView != null) mChromeView.setScrollCollapsed(!up);
-        }
-        @Override public void onScrollEnded(int y, int extentY) {
-            if (mChromeView != null && y <= 24) mChromeView.setScrollCollapsed(false);
-        }
         @Override public void onDestroyed() { mScrollManager = null; }
     };
+
+    private boolean mTwoFingerTrack, mTwoFingerFired;
+    private float mTfX0, mTfY0, mTfX1, mTfY1, mTfSpan0;
+    private int mTfId0 = MotionEvent.INVALID_POINTER_ID, mTfId1 = MotionEvent.INVALID_POINTER_ID;
 
     private BoneBrowser(ChromeActivity ca, LayoutManagerImpl layouts, View toolbar, RootUiCoordinator root) {
         mActivity = ca;
@@ -163,6 +161,7 @@ public final class BoneBrowser implements BoneChromeView.Host {
             BoneBar.unregisterToolbar(mToolbar);
             BoneSwitcherLayout.setProgressListener(mLayouts, null);
             if (mSearch != null) mSearch.destroy();
+            if (mFindBar != null) mFindBar.destroy();
             if (mChromeView != null) mChromeView.destroy();
             for (Runnable r : mOnDestroy) r.run();
             mOnDestroy.clear();
@@ -184,6 +183,8 @@ public final class BoneBrowser implements BoneChromeView.Host {
 
         mSearch = new BoneSearchController(mActivity, mLayouts, mToolbar, controls, urlBar, mChromeView);
         mSearch.attach();
+        mFindBar = new BoneFindBar(mActivity, mChromeView);
+        installTwoFingerBarGesture();
 
         BoneBar.setColorListener(mToolbar, this::syncDockTheme);
         syncDockTheme();
@@ -194,6 +195,7 @@ public final class BoneBrowser implements BoneChromeView.Host {
         ActivityTabProvider.ActivityTabTabObserver tabObs = new ActivityTabProvider.ActivityTabTabObserver(mTabProvider, true) {
             @Override protected void onObservingDifferentTab(@Nullable Tab tab) {
                 dismissControlCenter();
+                if (mFindBar != null) mFindBar.dismiss();
                 attachScrollListener(tab);
                 if (mChromeView != null) {
                     if (tab != null && mLayouts.getActiveLayoutType() != LayoutType.TOOLBAR_SWIPE) mChromeView.clearTabSwipe();
@@ -249,6 +251,7 @@ public final class BoneBrowser implements BoneChromeView.Host {
             @Override public void onStartedShowing(@LayoutType int type) {
                 if (type != LayoutType.BROWSING) {
                     dismissControlCenter();
+                    if (mFindBar != null) mFindBar.dismiss();
                     if (mSearch != null) {
                         if (mSearch.isOpen()) mSearch.dismissSearch();
                         else mSearch.cancelPendingSearch();
@@ -316,7 +319,10 @@ public final class BoneBrowser implements BoneChromeView.Host {
         return m.index() == TabModel.INVALID_TAB_INDEX || to < 0 || to >= m.getCount() ? null : previewFor(m.getTabAt(to));
     }
 
-    @Override public void onDomainTap() { openSearch(false, null); }
+    @Override public void onDomainTap() {
+        boolean handoff = dismissControlCenterForHandoff();
+        openSearch(false, null, handoff);
+    }
     @Override public boolean onDomainLongPress(View anchor) {
         Tab t = currentTab();
         boolean hasWeb = t != null && !t.isDestroyed() && !isEmptyState(t) && t.getUrl().isValid() && !UrlUtilities.isNtpUrl(t.getUrl());
@@ -353,11 +359,20 @@ public final class BoneBrowser implements BoneChromeView.Host {
         menu.show(anchor);
         return true;
     }
-    @Override public void onNav() { navigate(); }
-    @Override public void onTabs() { toggleSwitcher(); }
-    @Override public void onPlus() { openSearch(true, null); }
-    @Override public boolean onPlusLongPress(View anchor) { BoneUiKit.hapticTick(anchor); openQrScanner(); return true; }
-    @Override public void onMenu(View anchor) { openControlCenter(); }
+    @Override public void onNav() { dismissControlCenter(); navigate(); }
+    @Override public void onTabs() { dismissControlCenter(); toggleSwitcher(); }
+    @Override public void onPlus() {
+        boolean handoff = dismissControlCenterForHandoff();
+        openSearch(true, null, handoff);
+    }
+    @Override public boolean onPlusLongPress(View anchor) { BoneUiKit.hapticTick(anchor); dismissControlCenter(); openQrScanner(); return true; }
+    @Override public void onMenu(View anchor) {
+        if (mControlCenter != null) {
+            mControlCenter.dismissAnimated(null);
+        } else {
+            openControlCenter();
+        }
+    }
 
     private void refreshAll(boolean theme, boolean capture) {
         updateNav();
@@ -391,6 +406,7 @@ public final class BoneBrowser implements BoneChromeView.Host {
         int col = inc ? BoneDockView.PRIVATE_GLASS
                 : (BoneTheme.isNightMode(mActivity) ? BoneDockView.DARK_GLASS : BoneDockView.LIGHT_GLASS);
         mChromeView.dock().setThemeColors(col, inc);
+        mChromeView.refreshTrayTheme();
     }
 
     private BoneDockView.@Nullable TabPreview previewFor(@Nullable Tab tab) {
@@ -544,20 +560,56 @@ public final class BoneBrowser implements BoneChromeView.Host {
         if (mChromeView != null) mChromeView.setControlCenterOpen(false);
     }
 
+    private boolean dismissControlCenterForHandoff() {
+        if (mControlCenter == null) return false;
+        BoneControlCenter cc = mControlCenter;
+        mControlCenter = null;
+        cc.dismissForHandoff();
+        if (mChromeView != null) mChromeView.setControlCenterOpen(false);
+        return true;
+    }
+
     private void openControlCenter() {
-        if (mActivity.isActivityFinishingOrDestroyed()) return;
+        if (mActivity.isActivityFinishingOrDestroyed() || mChromeView == null) return;
+        if (mFindBar != null) mFindBar.dismiss();
         dismissControlCenter();
+        boolean showDockCap = mLayouts.getActiveLayoutType() == LayoutType.BROWSING;
         BoneControlCenter[] ref = new BoneControlCenter[1];
         ref[0] = BoneControlCenter.show(
-                mActivity, currentTab(), mChromeView != null ? mChromeView.dock() : null,
+                mActivity, currentTab(), mChromeView, showDockCap,
                 new BoneControlCenter.Host() {
-                    @Override public void onDockHandoff(boolean t) { if (mControlCenter == ref[0] && mChromeView != null) mChromeView.setControlCenterOpen(t); }
                     @Override public void onPinsChanged() { updateChrome(); updateTabCount(); }
-                    @Override public void onTabs() { toggleSwitcher(); }
-                    @Override public void onDomainTap() { openSearch(false, null); }
-                    @Override public void onNav() { navigate(); }
-                    @Override public void onPlus() { openSearch(true, null); }
-                    @Override public void onMenu(View a) {}
+                    @Override public void onFindInPage() {
+                        if (mFindBar == null) return;
+                        int active = mLayouts.getActiveLayoutType();
+                        if (active != LayoutType.BROWSING || mLayouts.isLayoutStartingToShow(LayoutType.BROWSING)) {
+                            if (active == LayoutType.BONE_SWITCHER) {
+                                BoneSwitcherLayout.exitImmediatelyForSearch(mLayouts);
+                            } else {
+                                mLayouts.showLayout(LayoutType.BROWSING, false);
+                            }
+                            LayoutStateObserver[] pending = new LayoutStateObserver[1];
+                            pending[0] = new LayoutStateObserver() {
+                                @Override public void onFinishedShowing(@LayoutType int type) {
+                                    if (type != LayoutType.BROWSING) return;
+                                    mLayouts.removeObserver(pending[0]);
+                                    mToolbar.post(() -> {
+                                        if (!mActivity.isActivityFinishingOrDestroyed() && mFindBar != null) {
+                                            mFindBar.open(currentTab());
+                                        }
+                                    });
+                                }
+                            };
+                            mLayouts.addObserver(pending[0]);
+                        } else {
+                            mFindBar.open(currentTab());
+                        }
+                    }
+                    @Override public void onNewPrivate() {
+                        if (mActivity.areTabModelsInitialized()) {
+                            openSearchFrom(mActivity.getTabModelSelector(), true);
+                        }
+                    }
                     @Override public void onScanQr() { openQrScanner(); }
                     @Override public void onDismissed() {
                         if (mControlCenter == ref[0]) {
@@ -605,7 +657,11 @@ public final class BoneBrowser implements BoneChromeView.Host {
         });
     }
 
-    private void openSearch(boolean newTab, @Nullable String text) { if (mSearch != null) mSearch.openSearch(newTab, text); }
+    private void openSearch(boolean newTab, @Nullable String text) { openSearch(newTab, text, false); }
+    private void openSearch(boolean newTab, @Nullable String text, boolean continuousHandoff) {
+        if (mFindBar != null) mFindBar.dismiss();
+        if (mSearch != null) mSearch.openSearch(newTab, text, continuousHandoff);
+    }
     private @Nullable Tab currentTab() { return mActivity.areTabModelsInitialized() ? mActivity.getTabModelSelector().getCurrentTab() : null; }
 
     // -------------------------------------------------------------------------
@@ -621,6 +677,102 @@ public final class BoneBrowser implements BoneChromeView.Host {
     static boolean isIncognitoEnabled(TabModelSelector sel) {
         Profile p = sel.getModel(false).getProfile();
         return p != null && IncognitoUtils.isIncognitoModeEnabled(p);
+    }
+
+    public static void openControlCenterFrom(@Nullable TabModelSelector sel) {
+        if (sel == null) return;
+        BoneBrowser b = findBrowser(sel);
+        if (b != null) b.openControlCenter();
+    }
+
+    private void installTwoFingerBarGesture() {
+        Window w = mActivity.getWindow();
+        if (w == null) return;
+        Window.Callback base = w.getCallback();
+        if (base == null) return;
+        Window.Callback wrapped = new WindowCallbackProxy(base) {
+            @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+                observeTwoFingerBarToggle(ev);
+                return super.dispatchTouchEvent(ev);
+            }
+        };
+        w.setCallback(wrapped);
+        mOnDestroy.add(() -> { if (w.getCallback() == wrapped) w.setCallback(base); });
+    }
+
+    private void observeTwoFingerBarToggle(MotionEvent ev) {
+        if (mChromeView == null || mControlCenter != null
+                || (mSearch != null && mSearch.isOpen())
+                || (mFindBar != null && mFindBar.isOpen())
+                || mLayouts.getActiveLayoutType() != LayoutType.BROWSING) {
+            mTwoFingerTrack = mTwoFingerFired = false;
+            return;
+        }
+        int act = ev.getActionMasked();
+        if (act == MotionEvent.ACTION_POINTER_DOWN && ev.getPointerCount() == 2) {
+            mTfId0 = ev.getPointerId(0);
+            mTfId1 = ev.getPointerId(1);
+            mTfX0 = ev.getX(0); mTfY0 = ev.getY(0);
+            mTfX1 = ev.getX(1); mTfY1 = ev.getY(1);
+            mTfSpan0 = (float) Math.hypot(mTfX1 - mTfX0, mTfY1 - mTfY0);
+            mTwoFingerTrack = true;
+            mTwoFingerFired = false;
+        } else if (act == MotionEvent.ACTION_MOVE && mTwoFingerTrack && !mTwoFingerFired && ev.getPointerCount() >= 2) {
+            int i0 = ev.findPointerIndex(mTfId0), i1 = ev.findPointerIndex(mTfId1);
+            if (i0 < 0 || i1 < 0) { mTwoFingerTrack = false; return; }
+            float x0 = ev.getX(i0), y0 = ev.getY(i0);
+            float x1 = ev.getX(i1), y1 = ev.getY(i1);
+            float dy0 = y0 - mTfY0, dy1 = y1 - mTfY1;
+            float avgDx = Math.abs(((x0 - mTfX0) + (x1 - mTfX1)) * 0.5f);
+            float span = (float) Math.hypot(x1 - x0, y1 - y0);
+            float dSpan = Math.abs(span - mTfSpan0);
+            float thresh = 42f * mActivity.getResources().getDisplayMetrics().density;
+            // Require both fingers moving parallel vertically with minimal pinch/spread delta.
+            if (dy0 > thresh && dy1 > thresh && dSpan < Math.min(dy0, dy1) * 0.45f && Math.min(dy0, dy1) > avgDx * 1.3f) {
+                mTwoFingerFired = true;
+                if (!mChromeView.isManualHidden()) {
+                    BoneUiKit.hapticTick(mChromeView);
+                    mChromeView.setManualHidden(true);
+                }
+            } else if (dy0 < -thresh && dy1 < -thresh && dSpan < Math.min(-dy0, -dy1) * 0.45f && Math.min(-dy0, -dy1) > avgDx * 1.3f) {
+                mTwoFingerFired = true;
+                if (mChromeView.isManualHidden()) {
+                    BoneUiKit.hapticTick(mChromeView);
+                    mChromeView.setManualHidden(false);
+                }
+            }
+        } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL
+                || (act == MotionEvent.ACTION_POINTER_UP && ev.getPointerCount() <= 2)) {
+            mTwoFingerTrack = false;
+        }
+    }
+
+    private static class WindowCallbackProxy implements Window.Callback {
+        private final Window.Callback mBase;
+        WindowCallbackProxy(Window.Callback base) { mBase = base; }
+        @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) { return mBase.dispatchKeyEvent(e); }
+        @Override public boolean dispatchKeyShortcutEvent(android.view.KeyEvent e) { return mBase.dispatchKeyShortcutEvent(e); }
+        @Override public boolean dispatchTouchEvent(MotionEvent e) { return mBase.dispatchTouchEvent(e); }
+        @Override public boolean dispatchTrackballEvent(MotionEvent e) { return mBase.dispatchTrackballEvent(e); }
+        @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return mBase.dispatchGenericMotionEvent(e); }
+        @Override public boolean dispatchPopulateAccessibilityEvent(android.view.accessibility.AccessibilityEvent e) { return mBase.dispatchPopulateAccessibilityEvent(e); }
+        @Override public @Nullable View onCreatePanelView(int f) { return mBase.onCreatePanelView(f); }
+        @Override public boolean onCreatePanelMenu(int f, android.view.Menu m) { return mBase.onCreatePanelMenu(f, m); }
+        @Override public boolean onPreparePanel(int f, @Nullable View v, android.view.Menu m) { return mBase.onPreparePanel(f, v, m); }
+        @Override public boolean onMenuOpened(int f, android.view.Menu m) { return mBase.onMenuOpened(f, m); }
+        @Override public boolean onMenuItemSelected(int f, android.view.MenuItem i) { return mBase.onMenuItemSelected(f, i); }
+        @Override public void onWindowAttributesChanged(android.view.WindowManager.LayoutParams a) { mBase.onWindowAttributesChanged(a); }
+        @Override public void onContentChanged() { mBase.onContentChanged(); }
+        @Override public void onWindowFocusChanged(boolean h) { mBase.onWindowFocusChanged(h); }
+        @Override public void onAttachedToWindow() { mBase.onAttachedToWindow(); }
+        @Override public void onDetachedFromWindow() { mBase.onDetachedFromWindow(); }
+        @Override public void onPanelClosed(int f, android.view.Menu m) { mBase.onPanelClosed(f, m); }
+        @Override public boolean onSearchRequested() { return mBase.onSearchRequested(); }
+        @Override public boolean onSearchRequested(android.view.SearchEvent e) { return mBase.onSearchRequested(e); }
+        @Override public android.view.@Nullable ActionMode onWindowStartingActionMode(android.view.ActionMode.Callback c) { return mBase.onWindowStartingActionMode(c); }
+        @Override public android.view.@Nullable ActionMode onWindowStartingActionMode(android.view.ActionMode.Callback c, int t) { return mBase.onWindowStartingActionMode(c, t); }
+        @Override public void onActionModeStarted(android.view.ActionMode m) { mBase.onActionModeStarted(m); }
+        @Override public void onActionModeFinished(android.view.ActionMode m) { mBase.onActionModeFinished(m); }
     }
 
     public static void openSearchFromContext(Context ctx) {

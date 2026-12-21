@@ -325,13 +325,14 @@ public final class BoneDockView extends LinearLayout {
             dLp.setMarginEnd(Math.round(6 * mDp));
             addView(mDot, dLp);
 
-            mPinIcon = new BoneIconDrawable(mDp, Glyph.PIN_FILLED, 11f, 1.5f);
+            mPinIcon = new BoneIconDrawable(mDp, Glyph.PIN, 13f, 1.55f);
             mPin = new ImageView(ctx);
             mPin.setImageDrawable(mPinIcon);
             mPin.setScaleType(ImageView.ScaleType.CENTER);
-            int p = Math.round(12 * mDp);
+            mPin.setAlpha(0.76f);
+            int p = Math.round(14 * mDp);
             LayoutParams pLp = BoneUiKit.lp(p, p);
-            pLp.setMarginEnd(Math.round(4 * mDp));
+            pLp.setMarginEnd(Math.round(5 * mDp));
             addView(mPin, pLp);
 
             mText = BoneUiKit.singleLine(ctx, "", 14f, mIconColor, BoneTheme.TYPE_MEDIUM);
@@ -360,13 +361,12 @@ public final class BoneDockView extends LinearLayout {
             mText.setText(p.label().isEmpty() ? "Search" : p.label());
             mText.setAlpha(p.hasPage() ? 0.94f : 0.62f);
             mPin.setVisibility(p.pinned() ? View.VISIBLE : View.GONE);
-            mDot.setVisibility(p.hasPage() ? View.VISIBLE : View.GONE);
-            if (p.hasPage()) {
+            // Quiet address bar: only show status dot for actual security warnings or dangerous pages.
+            boolean warn = p.hasPage() && p.security() != BoneChromeView.SECURITY_OK;
+            mDot.setVisibility(warn ? View.VISIBLE : View.GONE);
+            if (warn) {
                 BoneTheme th = BoneTheme.of(getContext(), mDarkPill, mIncognito);
-                int c = p.security() == BoneChromeView.SECURITY_DANGEROUS ? th.destructive
-                        : (p.security() == BoneChromeView.SECURITY_WARNING ? th.warning
-                                : (p.adShieldOn() ? th.emerald : th.warning));
-                mDotBg.setColor(c);
+                mDotBg.setColor(p.security() == BoneChromeView.SECURITY_DANGEROUS ? th.destructive : th.warning);
             }
         }
     }

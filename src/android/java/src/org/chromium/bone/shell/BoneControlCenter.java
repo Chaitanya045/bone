@@ -6,16 +6,15 @@ package org.chromium.bone.shell;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import org.chromium.bone.BoneBar;
 import org.chromium.bone.BoneBrowser;
 import org.chromium.bone.BoneDownloadsSheet;
 import org.chromium.bone.BoneHistorySheet;
@@ -24,12 +23,12 @@ import org.chromium.bone.motion.BoneMotion;
 import org.chromium.bone.switcher.BonePinStore;
 import org.chromium.bone.ui.BoneIconDrawable;
 import org.chromium.bone.ui.BoneIconDrawable.Glyph;
+import org.chromium.bone.ui.BoneMenu;
 import org.chromium.bone.ui.BoneSheetHost;
 import org.chromium.bone.ui.BoneTheme;
 import org.chromium.bone.ui.BoneUiKit;
 import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
-import org.chromium.chrome.R;
 import org.chromium.chrome.browser.app.ChromeActivity;
 import org.chromium.chrome.browser.desktop_site.DesktopSiteUtils;
 import org.chromium.chrome.browser.night_mode.WebContentsDarkModeController;
@@ -37,6 +36,8 @@ import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.share.ShareDelegate;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab.TabUtils;
+import org.chromium.chrome.browser.tabmodel.TabModel;
+import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
 import org.chromium.components.content_settings.ContentSetting;
 import org.chromium.components.content_settings.ContentSettingsType;
@@ -47,13 +48,19 @@ import org.chromium.url.GURL;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
-/** Control Center sheet: live dock handoff, 4 site toggles, expandable tray, & in-place History/Downloads. */
+/**
+ * Control Center sheet (Option 2 Floating Dock Cap): mounts directly in the Activity overlay below
+ * the single real {@link BoneDockView}, supports 2-detent swipe-up expand, per-site + global Darken,
+ * and multi-level in-card History / Downloads / Settings / Permissions / Clear Data pages.
+ */
 @NullMarked
 public final class BoneControlCenter {
-    public interface Host extends BoneDockView.Listener {
-        void onDockHandoff(boolean takenOver);
+    public interface Host {
         void onPinsChanged();
+        void onFindInPage();
+        void onNewPrivate();
         void onScanQr();
         void onDismissed();
     }
@@ -62,23 +69,26 @@ public final class BoneControlCenter {
 
     private final ChromeActivity mActivity;
     private final @Nullable Tab mTab;
-    private final @Nullable BoneDockView mSourceDock;
-    private final int mSourceDockScreenY;
+    private final BoneChromeView mChromeView;
     private final Host mHost;
     private final BoneTheme mTheme;
 
     private final BoneSheetHost mSheetHost;
     private final BoneSheetHost.PageStack mPageStack;
     private final ScrollView mBodyScroll;
-    private final LinearLayout mBody, mHomeContent;
-    private final BoneDockView mHomeDock;
+    private final LinearLayout mBody;
     private final QuickToggle mAdToggle, mDarkToggle, mDesktopToggle, mPinToggle;
-    private int mNavBottomPx, mImeBottomPx;
+    private @Nullable BoneMenu mActiveMenu;
+    private int mNavBottomPx, mImeBottomPx, mRestHomeH;
+    private float mMaxExpandPx;
+    private boolean mDockCapActive;
+
+    private final boolean mShowFloatingDockCap;
 
     public static @Nullable BoneControlCenter show(
-            ChromeActivity ca, @Nullable Tab tab, @Nullable BoneDockView sourceDock, Host host) {
+            ChromeActivity ca, @Nullable Tab tab, BoneChromeView chromeView, boolean showFloatingDockCap, Host host) {
         if (ca.isFinishing() || ca.isDestroyed()) return null;
-        BoneControlCenter cc = new BoneControlCenter(ca, tab, sourceDock, host);
+        BoneControlCenter cc = new BoneControlCenter(ca, tab, chromeView, showFloatingDockCap, host);
         cc.mSheetHost.show();
         return cc;
     }
@@ -99,20 +109,36 @@ public final class BoneControlCenter {
                 tab.getProfile(), ContentSettingsType.ADS, tab.getUrl(), tab.getUrl()) != ContentSetting.ALLOW;
     }
 
+    public static boolean isDarkenActiveForTab(@Nullable Profile profile, @Nullable Tab tab) {
+        if (profile == null) return false;
+        Profile base = profile.getOriginalProfile();
+        if (isWebPage(tab) && tab != null) {
+            return WebContentsDarkModeController.isEnabledForUrl(base, tab.getUrl());
+        }
+        return WebContentsDarkModeController.isGlobalUserSettingsEnabled(base);
+    }
+
+    public static void notifyAllTabsDarkenChanged(ChromeActivity ca) {
+        if (!ca.areTabModelsInitialized()) return;
+        TabModelSelector sel = ca.getTabModelSelector();
+        for (TabModel model : sel.getModels()) {
+            for (int i = 0; i < model.getCount(); i++) {
+                Tab t = model.getTabAt(i);
+                WebContents wc = t != null && !t.isDestroyed() ? t.getWebContents() : null;
+                if (wc != null) wc.notifyRendererPreferenceUpdate();
+            }
+        }
+    }
+
     @SuppressLint("SetTextI18n")
-    private BoneControlCenter(ChromeActivity ca, @Nullable Tab tab, @Nullable BoneDockView srcDock, Host host) {
+    private BoneControlCenter(
+            ChromeActivity ca, @Nullable Tab tab, BoneChromeView chromeView,
+            boolean showFloatingDockCap, Host host) {
         mActivity = ca;
         mTab = tab;
-        mSourceDock = srcDock;
+        mChromeView = chromeView;
+        mShowFloatingDockCap = showFloatingDockCap;
         mHost = host;
-
-        int srcY = -1;
-        if (srcDock != null && srcDock.getHeight() > 0 && srcDock.isAttachedToWindow()) {
-            int[] loc = new int[2];
-            srcDock.getLocationOnScreen(loc);
-            srcY = loc[1];
-        }
-        mSourceDockScreenY = srcY;
 
         boolean inc = tab != null && !tab.isDestroyed() && tab.isIncognitoBranded();
         mTheme = BoneTheme.resolve(ca, inc);
@@ -128,31 +154,17 @@ public final class BoneControlCenter {
         mBody = BoneUiKit.col(ca);
         mBody.setClipChildren(false);
         mBody.setClipToPadding(false);
-        mBody.setPadding(0, mTheme.dp(6), 0, mTheme.dp(18));
+        mBody.setPadding(mTheme.dp(16), mTheme.dp(6), mTheme.dp(16), mTheme.dp(20));
         mBodyScroll.addView(mBody, new FrameLayout.LayoutParams(-1, -2));
 
-        // 1. Live bottom dock riding on top of Home.
-        mHomeDock = new BoneDockView(ca, new BoneDockView.Listener() {
-            @Override public void onTabs() { runIfHome(mHost::onTabs); }
-            @Override public void onDomainTap() { runIfHome(mHost::onDomainTap); }
-            @Override public void onNav() { runIfHome(mHost::onNav); }
-            @Override public void onMenu(View a) { runIfHome(null); }
-            @Override public void onPlus() { runIfHome(mHost::onPlus); }
-        });
-        if (mSourceDock != null) mHomeDock.copyStateFrom(mSourceDock);
-        LinearLayout.LayoutParams dLp = BoneUiKit.lp(-1, mTheme.dp(BoneBar.PILL_DP));
-        dLp.setMargins(mTheme.dp(12), 0, mTheme.dp(12), mTheme.dp(14));
-        mBody.addView(mHomeDock, dLp);
-
-        mHomeContent = BoneUiKit.col(ca);
-        mHomeContent.setPadding(mTheme.dp(16), 0, mTheme.dp(16), 0);
-        mBody.addView(mHomeContent, BoneUiKit.lp(-1, -2));
-
-        // 2. 1x4 Quick Toggles: Shield | Darken | Desktop | Pin.
-        mAdToggle = new QuickToggle(ca, Glyph.SHIELD, "Shield", hasWeb, true, () -> { toggleAdShield(); afterToggle(true); });
-        mDarkToggle = new QuickToggle(ca, Glyph.MOON, "Darken", profile != null, false, () -> { toggleDarken(); afterToggle(false); });
-        mDesktopToggle = new QuickToggle(ca, Glyph.DESKTOP, "Desktop", hasWeb, false, () -> { toggleDesktop(); afterToggle(false); });
-        mPinToggle = new QuickToggle(ca, Glyph.PIN, "Pin", hasWeb && !mTheme.incognito, false, () -> { BonePinStore.togglePin(mTab); afterToggle(true); });
+        // 1. 1x4 Quick Toggles: Shield | Darken (per-site + long-press menu) | Desktop | Pin.
+        mAdToggle = new QuickToggle(ca, Glyph.SHIELD, "Shield", hasWeb, true, () -> { toggleAdShield(); afterToggle(true); }, null);
+        mDarkToggle = new QuickToggle(
+                ca, Glyph.MOON, "Darken", profile != null, false,
+                () -> { toggleDarkenForSite(); afterToggle(false); },
+                this::showDarkenMenu);
+        mDesktopToggle = new QuickToggle(ca, Glyph.DESKTOP, "Desktop", hasWeb, false, () -> { toggleDesktop(); afterToggle(false); }, null);
+        mPinToggle = new QuickToggle(ca, Glyph.PIN, "Pin", hasWeb && !mTheme.incognito, false, () -> { BonePinStore.togglePin(mTab); afterToggle(true); }, null);
 
         LinearLayout tRow = BoneUiKit.row(ca, Gravity.CENTER_VERTICAL);
         QuickToggle[] ts = {mAdToggle, mDarkToggle, mDesktopToggle, mPinToggle};
@@ -163,9 +175,9 @@ public final class BoneControlCenter {
         }
         LinearLayout.LayoutParams trLp = BoneUiKit.lp(-1, -2);
         trLp.bottomMargin = mTheme.dp(10);
-        mHomeContent.addView(tRow, trLp);
+        mBody.addView(tRow, trLp);
 
-        // 3. Copy Link | Share.
+        // 2. Copy Link | Share.
         if (hasWeb && tab != null) {
             LinearLayout qa = BoneUiKit.row(ca, Gravity.CENTER_VERTICAL);
             TextView[] copyLbl = new TextView[1];
@@ -189,51 +201,89 @@ public final class BoneControlCenter {
             })), BoneUiKit.lpWeight(0, mTheme.dp(44), 1f));
             LinearLayout.LayoutParams qaLp = BoneUiKit.lp(-1, -2);
             qaLp.bottomMargin = mTheme.dp(12);
-            mHomeContent.addView(qa, qaLp);
+            mBody.addView(qa, qaLp);
         }
 
-        // 4. Primary list.
+        // 3. Primary list.
         List<RowSpec> rows = new ArrayList<>();
-        if (hasWeb) rows.add(new RowSpec(Glyph.FIND, "Find in Page", false,
-                () -> dismissAnimated(() -> mActivity.onOptionsItemSelected(R.id.find_in_page_id, null))));
+        if (hasWeb) rows.add(new RowSpec(Glyph.FIND, "Find in Page", false, () -> {
+            dismissForHandoff();
+            mHost.onFindInPage();
+        }));
         rows.add(new RowSpec(Glyph.HISTORY, "History", true, this::openHistory));
         rows.add(new RowSpec(Glyph.DOWNLOADS, "Downloads", true, this::openDownloads));
         rows.add(new RowSpec(Glyph.SETTINGS, "Settings", true, this::openSettings));
         LinearLayout listCard = buildList(ca, rows);
         LinearLayout.LayoutParams lLp = BoneUiKit.lp(-1, -2);
         lLp.bottomMargin = mTheme.dp(10);
-        mHomeContent.addView(listCard, lLp);
+        mBody.addView(listCard, lLp);
 
-        // 5. Compact utility pills: New Private | Scan QR (always visible — no hidden overscroll tray).
+        // 4. Compact utility pills: New Private | Scan QR.
         LinearLayout util = BoneUiKit.row(ca, Gravity.CENTER_VERTICAL);
-        LinearLayout privPill = actionPill(ca, Glyph.PRIVATE, "New Private", null,
-                () -> dismissAnimated(() -> mActivity.onOptionsItemSelected(R.id.new_incognito_tab_menu_id, null)));
+        LinearLayout privPill = actionPill(ca, Glyph.PRIVATE, "New Private", null, () -> {
+            dismissForHandoff();
+            mHost.onNewPrivate();
+        });
         LinearLayout.LayoutParams pLp = BoneUiKit.lpWeight(0, mTheme.dp(44), 1f);
         pLp.setMarginEnd(mTheme.dp(8));
         util.addView(privPill, pLp);
         util.addView(actionPill(ca, Glyph.QR, "Scan QR", null, () -> dismissAnimated(mHost::onScanQr)),
                 BoneUiKit.lpWeight(0, mTheme.dp(44), 1f));
-        mHomeContent.addView(util, BoneUiKit.lp(-1, -2));
+        mBody.addView(util, BoneUiKit.lp(-1, -2));
 
         mPageStack = new BoneSheetHost.PageStack(ca, mBodyScroll, this::onStackChanged);
-        mSheetHost = new BoneSheetHost(ca, mTheme, true, false, true, buildDelegate());
+        ViewGroup overlayParent = mShowFloatingDockCap
+                ? (chromeView.getParent() instanceof ViewGroup p ? p : null)
+                : (ca.findViewById(android.R.id.content) instanceof ViewGroup p ? p : null);
+        View insertBefore = mShowFloatingDockCap && overlayParent != null ? chromeView : null;
+        mSheetHost = new BoneSheetHost(
+                ca, mTheme, false, true, overlayParent, insertBefore, buildDelegate());
         mSheetHost.sheetContainer().addView(mPageStack, BoneUiKit.lp(-1, -2));
 
+        // Compute natural rest height + expanded height (~88% of viewport) so dragging UP expands smoothly!
         mBody.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
-            if (b - t != ob - ot) mSheetHost.refreshPose();
+            int nat = b - t;
+            if (nat > 0 && nat != mRestHomeH) {
+                mRestHomeH = nat;
+                updateExpandMetrics();
+            }
         });
+        updateExpandMetrics();
         syncToggles();
     }
 
+    private void updateExpandMetrics() {
+        int screenH = mActivity.getResources().getDisplayMetrics().heightPixels;
+        int handleH = mTheme.dp(20);
+        int expandedPageH = Math.max(mTheme.dp(420), Math.round(screenH * 0.88f) - handleH);
+        int restPageH = mRestHomeH > 0
+                ? Math.min(Math.max(mRestHomeH, mTheme.dp(340)), Math.round(screenH * 0.58f))
+                : Math.min(mTheme.dp(408), Math.round(screenH * 0.55f));
+        mMaxExpandPx = Math.max(0f, expandedPageH - restPageH);
+        mPageStack.setForcedHeightPx(expandedPageH);
+        mSheetHost.refreshPose();
+    }
+
     public void dismiss() {
+        closeActiveMenu();
         mPageStack.destroy();
         mSheetHost.dismissImmediate();
     }
 
-    private void dismissAnimated(@Nullable Runnable after) {
+    public void dismissAnimated(@Nullable Runnable after) {
+        closeActiveMenu();
         mSheetHost.dismissAnimated(after == null ? null : () -> {
             if (!mActivity.isActivityFinishingOrDestroyed()) after.run();
         });
+    }
+
+    public void dismissForHandoff() {
+        closeActiveMenu();
+        mSheetHost.dismissForHandoff();
+    }
+
+    private void closeActiveMenu() {
+        if (mActiveMenu != null) { mActiveMenu.dismiss(); mActiveMenu = null; }
     }
 
     private void openHistory() {
@@ -248,11 +298,7 @@ public final class BoneControlCenter {
 
     private void openSettings() {
         mPageStack.push(BoneSettings.createPage(
-                mActivity, resolveProfile(mActivity, mTab), mPageStack::pop, this::dismissAnimated));
-    }
-
-    private void runIfHome(@Nullable Runnable after) {
-        if (!mSheetHost.isDismissing() && !mPageStack.hasSubPage()) dismissAnimated(after);
+                mActivity, resolveProfile(mActivity, mTab), mPageStack::pop, mPageStack::push, this::dismissAnimated));
     }
 
     private void onStackChanged() {
@@ -268,38 +314,42 @@ public final class BoneControlCenter {
     private BoneSheetHost.Delegate buildDelegate() {
         return new BoneSheetHost.Delegate() {
             @Override public @Nullable ScrollView activeScrollView() { return mPageStack.activeScrollView(mBodyScroll); }
-            @Override public int sourceDockScreenY() { return mSourceDockScreenY; }
-            @Override public int dockTopInSheetPx() {
-                return mPageStack.getTop() + mBodyScroll.getTop() + mBody.getPaddingTop() - mBodyScroll.getScrollY();
-            }
-            @Override public boolean isDockAnchored() { return mPageStack.isAtHome(); }
-            @Override public boolean allowExpandDrag() { return false; }
-            @Override public float maxExpandPx() { return 0f; }
-            @Override public void onPoseChanged(BoneMotion.SheetPose p, float sheetY, float maxE) {
-                mHomeContent.setAlpha(p.contentAlpha());
+            @Override public boolean allowExpandDrag() { return true; }
+            @Override public float maxExpandPx() { return mMaxExpandPx; }
+            @Override public void onPoseChanged(
+                    BoneMotion.SheetPose pose, float sheetY, float maxE, float sheetTopInRootPx) {
+                if (mShowFloatingDockCap) {
+                    if (!mDockCapActive) {
+                        mDockCapActive = true;
+                        mChromeView.setControlCenterOpen(true);
+                    }
+                    // Option 2 Floating Dock Cap: single real dock floats 10dp above sheet top on Home,
+                    // glides cleanly back to home Y on swipe-down, and fades out softly on 90% expand or sub-pages.
+                    float dockAlpha = mPageStack.isAtHome()
+                            ? (1f - BoneMotion.smoothstep(0.42f, 0.88f, pose.expandProgress()))
+                            : (1f - BoneMotion.smoothstep(0.08f, 0.35f, pose.scrimAlpha()));
+                    mChromeView.setControlCenterPose(sheetTopInRootPx, dockAlpha, pose.scrimAlpha());
+                }
                 mPageStack.setActiveBottomPadding(subBottomPad());
             }
             @Override public void onInsetsChanged(int sideL, int sideR, int navB, int imeB) {
                 mNavBottomPx = navB;
                 mImeBottomPx = imeB;
-                LinearLayout.LayoutParams dlp = (LinearLayout.LayoutParams) mHomeDock.getLayoutParams();
-                int dl = mTheme.dp(12) + Math.max(0, sideL - mTheme.dp(16));
-                int dr = mTheme.dp(12) + Math.max(0, sideR - mTheme.dp(16));
-                if (dlp.leftMargin != dl || dlp.rightMargin != dr) {
-                    dlp.setMargins(dl, 0, dr, mTheme.dp(14));
-                    mHomeDock.setLayoutParams(dlp);
-                }
-                mHomeContent.setPadding(sideL, 0, sideR, 0);
-                mBody.setPadding(0, mTheme.dp(6), 0, mTheme.dp(18) + navB);
+                mBody.setPadding(sideL, mTheme.dp(6), sideR, mTheme.dp(20) + navB);
                 mPageStack.setPaddingMetrics(sideL, sideR, subBottomPad());
-            }
-            @Override public void onDockHandoff(boolean handedOff) {
-                if (handedOff && mSourceDock != null) mHomeDock.copyStateFrom(mSourceDock);
-                mHost.onDockHandoff(handedOff);
+                updateExpandMetrics();
             }
             @Override public boolean onBackPressed() { return mPageStack.pop(); }
-            @Override public void onBeforeDismiss() { mPageStack.hideActiveKeyboard(); }
-            @Override public void onDismissed() { mPageStack.destroy(); mHost.onDismissed(); }
+            @Override public void onBeforeDismiss() { closeActiveMenu(); mPageStack.hideActiveKeyboard(); }
+            @Override public void onDismissed() {
+                closeActiveMenu();
+                if (mDockCapActive) {
+                    mDockCapActive = false;
+                    mChromeView.setControlCenterOpen(false);
+                }
+                mPageStack.destroy();
+                mHost.onDismissed();
+            }
         };
     }
 
@@ -349,13 +399,75 @@ public final class BoneControlCenter {
         mTab.reload();
     }
 
-    private void toggleDarken() {
+    /** Tap toggles per-site Darken override (or global default if not on a web page). */
+    private void toggleDarkenForSite() {
         Profile p = resolveProfile(mActivity, mTab);
         if (p == null) return;
         Profile base = p.getOriginalProfile();
-        WebContentsDarkModeController.setGlobalUserSettings(base, !WebContentsDarkModeController.isGlobalUserSettingsEnabled(base));
-        WebContents wc = mTab != null && !mTab.isDestroyed() ? mTab.getWebContents() : null;
-        if (wc != null) wc.notifyRendererPreferenceUpdate();
+        boolean globalOn = WebContentsDarkModeController.isGlobalUserSettingsEnabled(base);
+        if (isWebPage(mTab) && mTab != null) {
+            GURL u = mTab.getUrl();
+            boolean cur = WebContentsDarkModeController.isEnabledForUrl(base, u);
+            boolean next = !cur;
+            // If matching global default, clear per-site override cleanly; otherwise set explicit ALLOW/BLOCK.
+            @ContentSetting int val = (next == globalOn)
+                    ? ContentSetting.DEFAULT
+                    : (next ? ContentSetting.ALLOW : ContentSetting.BLOCK);
+            WebsitePreferenceBridge.setContentSettingDefaultScope(
+                    base, ContentSettingsType.AUTO_DARK_WEB_CONTENT, u, u, val);
+            WebContents wc = mTab.getWebContents();
+            if (wc != null) wc.notifyRendererPreferenceUpdate();
+        } else {
+            WebContentsDarkModeController.setGlobalUserSettings(base, !globalOn);
+            notifyAllTabsDarkenChanged(mActivity);
+        }
+    }
+
+    /** Long-press on Darken quick button: explicit per-site override + global default controls. */
+    private void showDarkenMenu(View anchor) {
+        Profile p = resolveProfile(mActivity, mTab);
+        if (p == null) return;
+        Profile base = p.getOriginalProfile();
+        boolean globalOn = WebContentsDarkModeController.isGlobalUserSettingsEnabled(base);
+        boolean hasWeb = isWebPage(mTab) && mTab != null;
+        GURL u = hasWeb && mTab != null ? mTab.getUrl() : GURL.emptyGURL();
+
+        closeActiveMenu();
+        BoneMenu menu = new BoneMenu(mActivity).incognito(mTheme.incognito).header("Darken websites");
+        if (hasWeb && mTab != null) {
+            boolean siteOn = WebContentsDarkModeController.isEnabledForUrl(base, u);
+            menu.add(siteOn ? Glyph.CHECK : Glyph.MOON, "Darken this site", () -> {
+                WebsitePreferenceBridge.setContentSettingDefaultScope(
+                        base, ContentSettingsType.AUTO_DARK_WEB_CONTENT, u, u,
+                        globalOn ? ContentSetting.DEFAULT : ContentSetting.ALLOW);
+                WebContents wc = mTab.getWebContents();
+                if (wc != null) wc.notifyRendererPreferenceUpdate();
+                syncToggles();
+            });
+            menu.add(!siteOn ? Glyph.CHECK : Glyph.MOON, "Keep this site light", () -> {
+                WebsitePreferenceBridge.setContentSettingDefaultScope(
+                        base, ContentSettingsType.AUTO_DARK_WEB_CONTENT, u, u,
+                        !globalOn ? ContentSetting.DEFAULT : ContentSetting.BLOCK);
+                WebContents wc = mTab.getWebContents();
+                if (wc != null) wc.notifyRendererPreferenceUpdate();
+                syncToggles();
+            });
+            menu.add(Glyph.RESTORE, "Use global default (" + (globalOn ? "On" : "Off") + ")", () -> {
+                WebsitePreferenceBridge.setContentSettingDefaultScope(
+                        base, ContentSettingsType.AUTO_DARK_WEB_CONTENT, u, u, ContentSetting.DEFAULT);
+                WebContents wc = mTab.getWebContents();
+                if (wc != null) wc.notifyRendererPreferenceUpdate();
+                syncToggles();
+            });
+        }
+        menu.add(globalOn ? Glyph.CHECK : Glyph.SETTINGS,
+                globalOn ? "Turn off global Darken" : "Darken all sites by default", () -> {
+                    WebContentsDarkModeController.setGlobalUserSettings(base, !globalOn);
+                    notifyAllTabsDarkenChanged(mActivity);
+                    syncToggles();
+                });
+        mActiveMenu = menu;
+        menu.show(anchor);
     }
 
     private void toggleDesktop() {
@@ -368,18 +480,14 @@ public final class BoneControlCenter {
 
     private void afterToggle(boolean notifyDock) {
         syncToggles();
-        if (notifyDock) {
-            mHost.onPinsChanged();
-            if (mSourceDock != null) mHomeDock.copyStateFrom(mSourceDock);
-        }
+        if (notifyDock) mHost.onPinsChanged();
     }
 
     private void syncToggles() {
         Profile p = resolveProfile(mActivity, mTab);
-        Profile base = p != null ? p.getOriginalProfile() : null;
         boolean hasWeb = isWebPage(mTab);
         mAdToggle.setActive(hasWeb && isAdShieldActive(mTab));
-        mDarkToggle.setActive(base != null && WebContentsDarkModeController.isGlobalUserSettingsEnabled(base));
+        mDarkToggle.setActive(isDarkenActiveForTab(p, mTab));
         mDesktopToggle.setActive(hasWeb && mTab != null && TabUtils.isUsingDesktopUserAgent(mTab.getWebContents()));
         boolean pinned = hasWeb && mTab != null && BonePinStore.isTabPinned(mTab);
         mPinToggle.setActive(pinned);
@@ -391,7 +499,9 @@ public final class BoneControlCenter {
         private final BoneIconDrawable mIcon;
         private final TextView mLabel;
 
-        QuickToggle(Context ctx, Glyph g, String label, boolean enabled, boolean emerald, Runnable onClick) {
+        QuickToggle(
+                Context ctx, Glyph g, String label, boolean enabled, boolean emerald,
+                Runnable onClick, @Nullable Consumer<View> onLongPress) {
             super(ctx);
             mEmerald = emerald;
             setOrientation(VERTICAL);
@@ -400,7 +510,12 @@ public final class BoneControlCenter {
             setEnabled(enabled);
             setAlpha(enabled ? 1f : 0.36f);
             setClickable(enabled);
-            if (enabled) setOnClickListener(v -> { BoneUiKit.hapticTick(v); onClick.run(); });
+            if (enabled) {
+                setOnClickListener(v -> { BoneUiKit.hapticTick(v); onClick.run(); });
+                if (onLongPress != null) {
+                    setOnLongClickListener(v -> { BoneUiKit.hapticTick(v); onLongPress.accept(v); return true; });
+                }
+            }
 
             mIcon = new BoneIconDrawable(mTheme.dp, g, 22f, 1.85f);
             ImageView iv = new ImageView(ctx);

@@ -23,12 +23,28 @@ args_file="$BONE_ROOT/config/args/$profile.gn"
 out="out/$profile"
 # Crates.io crates Bone builds itself (no-op once fetched; see the script).
 python3 "$BONE_ROOT/scripts/fetch_rust_crates.py"
+
+# Resolve Bone's Android versionName / versionCode (from CI env or local dev default).
+bone_ver_name="${BONE_VERSION_NAME:-}"
+bone_ver_code="${BONE_VERSION_CODE:-}"
+if [ -z "$bone_ver_name" ] || [ -z "$bone_ver_code" ]; then
+  eval "$(python3 "$BONE_ROOT/scripts/version.py" dev --format shell)"
+  bone_ver_name="${bone_ver_name:-$VERSION_NAME}"
+  bone_ver_code="${bone_ver_code:-$VERSION_CODE}"
+fi
+
 cd "$CHROMIUM_SRC"
 mkdir -p "$out"
-# Rewrite args.gn only when the profile changed, so GN does not regenerate needlessly.
-if ! cmp -s "$args_file" "$out/args.gn"; then
-  cp "$args_file" "$out/args.gn"
+# Rewrite args.gn only when the profile or Bone version changed, so GN does not regenerate needlessly.
+tmp_args="$(mktemp)"
+trap 'rm -f "$tmp_args"' EXIT
+cat "$args_file" > "$tmp_args"
+printf '\nbone_version_name = "%s"\nbone_version_code = "%s"\n' "$bone_ver_name" "$bone_ver_code" >> "$tmp_args"
+if ! cmp -s "$tmp_args" "$out/args.gn"; then
+  cp "$tmp_args" "$out/args.gn"
 fi
+rm -f "$tmp_args"
+trap - EXIT
 gn gen "$out"
 if [ "$gen_only" -eq 1 ]; then
   echo "GEN_DONE $profile"

@@ -20,6 +20,16 @@ on:
         required: false
         default: ""
         type: string
+      version_name:
+        description: Optional Bone Android versionName override (e.g. 0.3.2 or 0.3.2-nightly1)
+        required: false
+        default: ""
+        type: string
+      version_code:
+        description: Optional monotonic Bone Android versionCode override (e.g. 1000302001)
+        required: false
+        default: ""
+        type: string
     outputs:
       sha:
         description: Bone commit SHA built
@@ -27,6 +37,12 @@ on:
       chromium:
         description: Pinned Chromium version
         value: ${{ jobs.fetch.outputs.chromium }}
+      version_name:
+        description: Bone Android versionName built into the APK
+        value: ${{ jobs.fetch.outputs.version_name }}
+      version_code:
+        description: Bone Android versionCode built into the APK
+        value: ${{ jobs.fetch.outputs.version_code }}
       apk_name:
         description: Packaged APK artifact name
         value: ${{ jobs.check.outputs.apk_name }}
@@ -49,6 +65,8 @@ jobs:
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
       chromium: ${{ steps.ref.outputs.chromium }}
+      version_name: ${{ steps.ref.outputs.version_name }}
+      version_code: ${{ steps.ref.outputs.version_code }}
       based_on: ${{ steps.fetch.outputs.based_on }}
       status: ${{ steps.fetch.outputs.based_on == '' && 'cold' || steps.build.outputs.status }}
       apk_name: ${{ steps.package.outputs.apk_name }}
@@ -83,6 +101,8 @@ jobs:
         id: ref
         env:
           CHROMIUM_OVERRIDE: ${{ inputs.chromium_version }}
+          VERSION_NAME_IN: ${{ inputs.version_name }}
+          VERSION_CODE_IN: ${{ inputs.version_code }}
         run: |
           sha=$(git rev-parse HEAD)
           if [[ -n $CHROMIUM_OVERRIDE ]]; then
@@ -93,9 +113,18 @@ jobs:
             printf '%s\n' "$CHROMIUM_OVERRIDE" > CHROMIUM_VERSION
           fi
           chromium=$(tr -d '[:space:]' < CHROMIUM_VERSION)
+          ver_name="$VERSION_NAME_IN"
+          ver_code="$VERSION_CODE_IN"
+          if [[ -z $ver_name || -z $ver_code ]]; then
+            eval "$(python3 -I scripts/version.py dev --format shell)"
+            ver_name="${ver_name:-$VERSION_NAME}"
+            ver_code="${ver_code:-$VERSION_CODE}"
+          fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "chromium=$chromium" >> "$GITHUB_OUTPUT"
-          echo "Building Bone \`${sha:0:12}\` on Chromium \`$chromium\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "version_name=$ver_name" >> "$GITHUB_OUTPUT"
+          echo "version_code=$ver_code" >> "$GITHUB_OUTPUT"
+          echo "Building Bone \`$ver_name\` (\`versionCode=$ver_code\`, \`${sha:0:12}\`) on Chromium \`$chromium\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare the runner
         run: scripts/ci/runner_setup.sh
@@ -131,6 +160,8 @@ jobs:
           BONE_BASE_RUN: ${{ steps.base.outputs.base_run }}
           BONE_BASE_ARCHIVE: ${{ steps.base_source.outcome == 'success' && format('{0}/base-source/bone-android-source.tar.zst', env.BONE_SCRATCH) || '' }}
           BONE_CHROMIUM_OVERRIDE: ${{ inputs.chromium_version }}
+          BONE_VERSION_NAME: ${{ steps.ref.outputs.version_name }}
+          BONE_VERSION_CODE: ${{ steps.ref.outputs.version_code }}
         run: |
           scripts/ci/fetch.sh
           rm -rf "$BONE_SCRATCH/base-source"
@@ -186,12 +217,17 @@ jobs:
       - name: Build slice 1 (inline incremental)
         id: build
         if: steps.fetch.outputs.based_on != ''
+        env:
+          BONE_VERSION_NAME: ${{ steps.ref.outputs.version_name }}
+          BONE_VERSION_CODE: ${{ steps.ref.outputs.version_code }}
         run: scripts/ci/build_slice.sh "$LOGS"
 
       - name: Package and verify APK
         id: package
         if: steps.build.outputs.status == 'finished'
         env:
+          BONE_VERSION_NAME: ${{ steps.ref.outputs.version_name }}
+          BONE_VERSION_CODE: ${{ steps.ref.outputs.version_code }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_NAME: ${{ secrets.ANDROID_KEYSTORE_NAME }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -310,6 +346,8 @@ jobs:
       sha: ${{ needs.fetch.outputs.sha }}
       base_run: ${{ needs.fetch.outputs.based_on }}
       keep_base: ${{ inputs.keep_base }}
+      version_name: ${{ needs.fetch.outputs.version_name }}
+      version_code: ${{ needs.fetch.outputs.version_code }}
 
   build-02:
     needs: [fetch, build-01]
@@ -323,6 +361,8 @@ jobs:
       slice: 2
       sha: ${{ needs.fetch.outputs.sha }}
       keep_base: ${{ inputs.keep_base }}
+      version_name: ${{ needs.fetch.outputs.version_name }}
+      version_code: ${{ needs.fetch.outputs.version_code }}
 
   build-03:
     needs: [fetch, build-02]
@@ -336,6 +376,8 @@ jobs:
       slice: 3
       sha: ${{ needs.fetch.outputs.sha }}
       keep_base: ${{ inputs.keep_base }}
+      version_name: ${{ needs.fetch.outputs.version_name }}
+      version_code: ${{ needs.fetch.outputs.version_code }}
 
   build-04:
     needs: [fetch, build-03]
@@ -349,6 +391,8 @@ jobs:
       slice: 4
       sha: ${{ needs.fetch.outputs.sha }}
       keep_base: ${{ inputs.keep_base }}
+      version_name: ${{ needs.fetch.outputs.version_name }}
+      version_code: ${{ needs.fetch.outputs.version_code }}
 
   build-05:
     needs: [fetch, build-04]
@@ -362,6 +406,8 @@ jobs:
       slice: 5
       sha: ${{ needs.fetch.outputs.sha }}
       keep_base: ${{ inputs.keep_base }}
+      version_name: ${{ needs.fetch.outputs.version_name }}
+      version_code: ${{ needs.fetch.outputs.version_code }}
 
   build-06:
     needs: [fetch, build-05]
@@ -375,6 +421,8 @@ jobs:
       slice: 6
       sha: ${{ needs.fetch.outputs.sha }}
       keep_base: ${{ inputs.keep_base }}
+      version_name: ${{ needs.fetch.outputs.version_name }}
+      version_code: ${{ needs.fetch.outputs.version_code }}
 
   build-07:
     needs: [fetch, build-06]
@@ -388,6 +436,8 @@ jobs:
       slice: 7
       sha: ${{ needs.fetch.outputs.sha }}
       keep_base: ${{ inputs.keep_base }}
+      version_name: ${{ needs.fetch.outputs.version_name }}
+      version_code: ${{ needs.fetch.outputs.version_code }}
 
   build-08:
     needs: [fetch, build-07]
@@ -401,6 +451,8 @@ jobs:
       slice: 8
       sha: ${{ needs.fetch.outputs.sha }}
       keep_base: ${{ inputs.keep_base }}
+      version_name: ${{ needs.fetch.outputs.version_name }}
+      version_code: ${{ needs.fetch.outputs.version_code }}
 
   check:
     name: Build finished

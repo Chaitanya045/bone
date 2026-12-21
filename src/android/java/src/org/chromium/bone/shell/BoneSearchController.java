@@ -147,6 +147,7 @@ public final class BoneSearchController implements AutocompleteController.OnSugg
     private InsetObserver.@Nullable WindowInsetsAnimationListener mImeAnimListener;
     private InsetObserver.@Nullable WindowInsetObserver mInsetListener;
     private android.view.ViewTreeObserver.@Nullable OnWindowFocusChangeListener mFocusRetryListener;
+    private android.view.ViewTreeObserver.@Nullable OnPreDrawListener mRevealPreDraw;
 
     private final OnBackInvokedCallback mBackCb = this::dismissSearch;
     private final Runnable mReleaseVeil = this::fadeOutNewTabVeil;
@@ -220,6 +221,10 @@ public final class BoneSearchController implements AutocompleteController.OnSugg
     }
 
     public void openSearch(boolean newTab, @Nullable String initialText) {
+        openSearch(newTab, initialText, false);
+    }
+
+    public void openSearch(boolean newTab, @Nullable String initialText, boolean continuousHandoff) {
         if (mActivity.isActivityFinishingOrDestroyed()) return;
         // Prevent double-open races (e.g. settleAddedTab firing while search is already open).
         if (mOpen && initialText == null) return;
@@ -246,17 +251,17 @@ public final class BoneSearchController implements AutocompleteController.OnSugg
                 @Override public void onFinishedShowing(@LayoutType int type) {
                     if (type != LayoutType.BROWSING) return;
                     if (mPendingSearch != null) { mLayouts.removeObserver(mPendingSearch); mPendingSearch = null; }
-                    beginSearchNow(newTab, initialText);
+                    beginSearchNow(newTab, initialText, false);
                 }
             };
             mLayouts.addObserver(mPendingSearch);
             return;
         }
         cancelPendingSearch();
-        beginSearchNow(newTab, initialText);
+        beginSearchNow(newTab, initialText, continuousHandoff);
     }
 
-    private void beginSearchNow(boolean newTab, @Nullable String initialText) {
+    private void beginSearchNow(boolean newTab, @Nullable String initialText, boolean continuousHandoff) {
         if (mActivity.isActivityFinishingOrDestroyed() || !mActivity.areTabModelsInitialized()) {
             mChromeView.setSearchActive(false);
             hideOverlay();
@@ -320,17 +325,40 @@ public final class BoneSearchController implements AutocompleteController.OnSugg
         if (mAdapter != null) mAdapter.notifyDataSetChanged();
 
         if (mOverlay != null && mScrim != null && mColumn != null) {
+            clearRevealPreDraw();
             mOverlay.setVisibility(View.VISIBLE);
             mScrim.animate().cancel();
             mScrim.setClickable(true);
             mScrim.setBackgroundColor(inc ? 0xDC120B20 : 0xCC0A0A10);
-            mScrim.setAlpha(0f);
-            mScrim.animate().alpha(1f).setDuration(140L).start();
+            mScrim.setAlpha(continuousHandoff ? 0.85f : 0f);
+            mScrim.animate().alpha(1f).setDuration(continuousHandoff ? 110L : 140L).start();
 
-            mColumn.setVisibility(View.VISIBLE);
+            // Hold mColumn INVISIBLE until its first measured pre-draw so exact insets & gapBelowOverlay
+            // are applied BEFORE any pixel paints — eliminates the 1-frame misaligned flash on dock '+'.
             mColumn.animate().cancel();
-            mColumn.setAlpha(1f);
+            mColumn.setVisibility(View.INVISIBLE);
+            mColumn.setAlpha(0f);
             updateColumnPadding(currentImeBottomPx());
+            final FrameLayout ov = mOverlay;
+            final LinearLayout col = mColumn;
+            mRevealPreDraw = new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    if (!mOpen || mOverlay != ov) {
+                        clearRevealPreDraw();
+                        return true;
+                    }
+                    if (ov.getHeight() <= 0) return true;
+                    if (updateColumnPadding(currentImeBottomPx())) {
+                        // Padding just updated to exact measured coordinates; defer 1 layout pass before painting.
+                        return false;
+                    }
+                    clearRevealPreDraw();
+                    col.setVisibility(View.VISIBLE);
+                    col.setAlpha(1f);
+                    return true;
+                }
+            };
+            ov.getViewTreeObserver().addOnPreDrawListener(mRevealPreDraw);
         }
 
         runAutocomplete(initialText != null ? initialText : "");
@@ -414,11 +442,19 @@ public final class BoneSearchController implements AutocompleteController.OnSugg
     }
 
     private void hideOverlay() {
+        clearRevealPreDraw();
         mHoldingNewTabVeil = false;
         mToolbar.removeCallbacks(mReleaseVeil);
         if (mScrim != null) { mScrim.animate().cancel(); mScrim.setAlpha(0f); }
         if (mColumn != null) mColumn.setVisibility(View.GONE);
         if (mOverlay != null) mOverlay.setVisibility(View.GONE);
+    }
+
+    private void clearRevealPreDraw() {
+        if (mRevealPreDraw != null && mOverlay != null) {
+            mOverlay.getViewTreeObserver().removeOnPreDrawListener(mRevealPreDraw);
+        }
+        mRevealPreDraw = null;
     }
 
     // -------------------------------------------------------------------------
@@ -710,8 +746,8 @@ public final class BoneSearchController implements AutocompleteController.OnSugg
         }
     }
 
-    private void updateColumnPadding(int imeBottomScreenPx) {
-        if (mColumn == null || mOverlay == null) return;
+    private boolean updateColumnPadding(int imeBottomScreenPx) {
+        if (mColumn == null || mOverlay == null) return false;
         WindowInsets in = mOverlay.getRootWindowInsets();
         if (in == null) in = mChromeView.getRootWindowInsets();
         Insets sys = in != null ? in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()) : Insets.NONE;
@@ -730,7 +766,9 @@ public final class BoneSearchController implements AutocompleteController.OnSugg
         if (mColumn.getPaddingLeft() != sideL || mColumn.getPaddingTop() != top
                 || mColumn.getPaddingRight() != sideR || mColumn.getPaddingBottom() != bot) {
             mColumn.setPadding(sideL, top, sideR, bot);
+            return true;
         }
+        return false;
     }
 
     private void updateClearVisibility(String q) {
@@ -1251,7 +1289,7 @@ public final class BoneSearchController implements AutocompleteController.OnSugg
     }
 
     private int dockBotPx() {
-        return BoneBar.dockInsets(mChromeView).totalBottom();
+        return BoneBar.dockInsets(mChromeView).navBottom() + mTheme.dp(4);
     }
 
     private boolean isIncognito() {

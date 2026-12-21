@@ -70,7 +70,7 @@ public final class BoneQrSheet {
     @SuppressLint("SetTextI18n")
     private BoneQrSheet(Activity a, String raw, boolean hasLiveTab, Host host) {
         BoneTheme t = BoneTheme.of(a, true, false);
-        mHost = new BoneSheetHost(a, t, false, true, true, new BoneSheetHost.Delegate() {});
+        mHost = new BoneSheetHost(a, t, true, true, new BoneSheetHost.Delegate() {});
 
         LinearLayout body = BoneUiKit.col(a);
         body.setPadding(t.dp(18), t.dp(4), t.dp(18), t.dp(18));

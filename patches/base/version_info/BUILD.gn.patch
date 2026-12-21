@@ -1,0 +1,23 @@
+diff --git a/base/version_info/BUILD.gn b/base/version_info/BUILD.gn
+index 96937eddc05602917e3e9988959f1feee46b831c..beb8617c4b35bc8701c4b57eefa2c0334e409e11 100644
+--- a/base/version_info/BUILD.gn
++++ b/base/version_info/BUILD.gn
+@@ -6,12 +6,18 @@ import("//base/version_info/use_unofficial_version_number.gni")
+ import("//build/config/chrome_build.gni")
+ import("//build/util/lastchange.gni")
+ import("//build/util/process_version.gni")
++if (is_android) {
++  import("//chrome/version.gni")
++}
+ 
+ static_library("version_info") {
+   sources = [
+     "version_info.cc",
+     "version_info.h",
+   ]
++  if (is_android) {
++    defines = [ "BONE_CHROMIUM_VERSION=\"$chrome_version_full\"" ]
++  }
+ 
+   deps = [
+     "//base:sanitizer_buildflags",

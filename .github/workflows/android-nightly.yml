@@ -35,6 +35,9 @@ jobs:
     outputs:
       build: ${{ steps.plan.outputs.build }}
       trusted: ${{ steps.plan.outputs.trusted }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version_name: ${{ steps.plan.outputs.version_name }}
+      version_code: ${{ steps.plan.outputs.version_code }}
     steps:
       - name: Checkout (SHA-256 compatible)
         env:
@@ -80,20 +83,28 @@ jobs:
               echo "Warm base run $base_run is ${base_age}d old (>=10d): refreshing before 14d expiry." >> "$GITHUB_STEP_SUMMARY"
             else
               source scripts/ci/gh_api.sh
-              old="$(gh_api "repos/$GH_REPO/git/ref/tags/nightly" --jq .object.sha 2>/dev/null || true)"
+              last_tag="$(gh_api "repos/$GH_REPO/releases?per_page=20" \
+                --jq '[.[] | select(.prerelease == true and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly[0-9]+$|^nightly$")))] | .[0].tag_name // empty' 2>/dev/null || true)"
+              old=""
+              if [[ -n $last_tag ]]; then
+                old="$(gh_api "repos/$GH_REPO/git/ref/tags/$last_tag" --jq .object.sha 2>/dev/null || true)"
+              fi
               if [[ -n $old ]] && cmp="$(gh_api "repos/$GH_REPO/compare/$old...$SHA" \
                   --jq '[.status, (.files | length)] | @tsv' 2>/dev/null)"; then
                 read -r status count <<< "$cmp"
                 changed="$(gh_api "repos/$GH_REPO/compare/$old...$SHA" --jq '.files[].filename' |
-                  grep -E '^(src/|patches/|branding/|config/|scripts/|CHROMIUM_VERSION$|\.github/workflows/android)' || true)"
+                  grep -E '^(src/|patches/|branding/|config/|scripts/|CHROMIUM_VERSION$|BONE_VERSION$|\.github/workflows/android)' || true)"
                 if [[ ($status == identical || $status == ahead) && $count -lt 300 && -z $changed ]]; then
-                  echo "No app changes since nightly (${old:0:7}) and base $base_run is fresh (${base_age:-0}d): skipping." >> "$GITHUB_STEP_SUMMARY"
+                  echo "No app changes since $last_tag (${old:0:7}) and base $base_run is fresh (${base_age:-0}d): skipping." >> "$GITHUB_STEP_SUMMARY"
                   build=false
                 fi
               fi
             fi
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
+          if [[ $build == true ]]; then
+            python3 -I scripts/version.py nightly --from-github --format github-output
+          fi
 
   build:
     name: Build ARM64 APK
@@ -107,9 +118,11 @@ jobs:
     with:
       ref: ${{ inputs.ref || github.sha }}
       keep_base: ${{ needs.plan.outputs.trusted == 'true' }}
+      version_name: ${{ needs.plan.outputs.version_name }}
+      version_code: ${{ needs.plan.outputs.version_code }}
 
   release:
-    name: Update nightly pre-release
+    name: Publish nightly pre-release
     needs: [plan, build]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.trusted == 'true' }}
     runs-on: ubuntu-latest
@@ -122,6 +135,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION_NAME: ${{ needs.plan.outputs.version_name }}
       SHA: ${{ needs.build.outputs.sha }}
       CHROMIUM: ${{ needs.build.outputs.chromium }}
       SHA256: ${{ needs.build.outputs.sha256 }}
@@ -151,17 +166,20 @@ jobs:
               sleep $((n * 10))
             done
           }
-          title="Bone nightly ($(date -u +%Y-%m-%d), ${SHA:0:7})"
+          title="Bone $TAG (Chromium $CHROMIUM)"
           cat > notes.md <<EOF
-          Bone nightly Android ARM64 build from \`main\` at \`${SHA:0:12}\` (Chromium \`$CHROMIUM\`) by [this run]($RUN_URL).
+          Bone nightly \`$VERSION_NAME\` Android ARM64 build from \`main\` at \`${SHA:0:12}\` (Chromium \`$CHROMIUM\`) by [this run]($RUN_URL).
 
           - **APK:** \`bone-arm64-v8a.apk\` (Android 15+, ARM64)
           - **SHA-256:** \`$SHA256\`
           EOF
-          if gh release view nightly >/dev/null 2>&1; then
-            retry gh release delete nightly --yes --cleanup-tag
-          fi
-          retry gh release create nightly bone-arm64-v8a.apk SHA256SUMS.txt \
+          retry gh release create "$TAG" bone-arm64-v8a.apk SHA256SUMS.txt \
             --target "$SHA" --prerelease --latest=false \
             --title "$title" \
             --notes-file notes.md
+          # Keep only the newest nightly prerelease so Releases stays uncluttered.
+          for old_tag in $(gh release list --limit 30 --json tagName,isPrerelease \
+              --jq ".[] | select(.isPrerelease and .tagName != \"$TAG\" and (.tagName | test(\"^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+-nightly[0-9]+$|^nightly$\"))) | .tagName" 2>/dev/null || true); do
+            echo "Pruning older nightly prerelease: $old_tag"
+            gh release delete "$old_tag" --yes --cleanup-tag || true
+          done

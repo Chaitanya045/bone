@@ -2,6 +2,13 @@
 # Use of this source code is governed by the MIT license that can be found in
 # the LICENSE file.
 
+declare_args() {
+  # Bone-owned Android APK versionName and monotonic versionCode (overrides
+  # Chromium's manifest version while keeping chrome/VERSION intact for UA).
+  bone_version_name = ""
+  bone_version_code = ""
+}
+
 bone_chrome_java_sources = [
   "//bone/android/java/src/org/chromium/bone/BoneAppMenu.java",
   "//bone/android/java/src/org/chromium/bone/BoneBrowser.java",
@@ -17,6 +24,7 @@ bone_chrome_java_sources = [
   "//bone/android/java/src/org/chromium/bone/shell/BoneChromeView.java",
   "//bone/android/java/src/org/chromium/bone/shell/BoneControlCenter.java",
   "//bone/android/java/src/org/chromium/bone/shell/BoneDockView.java",
+  "//bone/android/java/src/org/chromium/bone/shell/BoneFindBar.java",
   "//bone/android/java/src/org/chromium/bone/shell/BoneSearchController.java",
   "//bone/android/java/src/org/chromium/bone/switcher/BonePinStore.java",
 ]

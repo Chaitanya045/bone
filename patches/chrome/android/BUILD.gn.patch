@@ -1,5 +1,5 @@
 diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
-index 33a1301e5329432e8579ee6f945a2faa0bf2c288..9c6fb71c2dc19065cfc4670a7c473b1d09790999 100644
+index 33a1301e5329432e8579ee6f945a2faa0bf2c288..3c5f28a44b1385a58719818be2aaf04db81e53c6 100644
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
 @@ -26,6 +26,7 @@ if (_is_default_toolchain) {
@@ -44,15 +44,21 @@ index 33a1301e5329432e8579ee6f945a2faa0bf2c288..9c6fb71c2dc19065cfc4670a7c473b1d
        paks_dir = "$target_gen_dir/${_variant}_paks/locales"
        deps = [ ":${_variant}_paks" ]
      }
-@@ -2117,6 +2120,7 @@ if (_is_default_toolchain) {
+@@ -2117,6 +2120,13 @@ if (_is_default_toolchain) {
    chrome_public_apk_or_module_tmpl("chrome_public_apk") {
      target_type = "android_apk"
      apk_name = "ChromePublic"
 +    library_always_compress = [ ".so" ] # Bone: shrink APK ~110 MB with extractNativeLibs=true.
++    if (bone_version_name != "") {
++      version_name = bone_version_name
++    }
++    if (bone_version_code != "") {
++      version_code = bone_version_code
++    }
      if (defined(android_app_secondary_abi)) {
        # Ensure 64-bit chrome does not depend on 32-bit things.
        assert_no_deps =
-@@ -2972,6 +2976,7 @@ if (_is_default_toolchain) {
+@@ -2972,6 +2982,7 @@ if (_is_default_toolchain) {
        "java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java",
        "java/src/org/chromium/chrome/browser/xr/scenecore/XrModuleBridge.java",
      ]

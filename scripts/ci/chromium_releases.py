@@ -821,17 +821,18 @@ def cmd_record_failure(args):
 
 def cmd_record_success(args):
   version = args.version
+  nightly_tag = args.nightly_tag or 'nightly'
   run_url = current_run_url()
   repo = os.environ.get('GITHUB_REPOSITORY', '')
   server = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
-  nightly_url = '%s/%s/releases/tag/nightly' % (server, repo) if repo else ''
+  nightly_url = '%s/%s/releases/tag/%s' % (server, repo, nightly_tag) if repo else ''
   releases = fetch_releases()
   targets = pick_targets(version, releases)
   issue = find_issue(args.dry_run)
 
   note = (
       'Auto-updated `CHROMIUM_VERSION` to **%s** and published a fresh '
-      '[`nightly`](%s) APK ([Actions run](%s)).' % (version, nightly_url, run_url)
+      '[`%s`](%s) APK ([Actions run](%s)).' % (version, nightly_tag, nightly_url, run_url)
   )
   if not targets:
     if issue:
@@ -963,6 +964,7 @@ def main(argv=None):
 
   p_ok = sub.add_parser('record-success', help='Update/close issue after auto-release')
   p_ok.add_argument('--version', required=True)
+  p_ok.add_argument('--nightly-tag', default='nightly')
   p_ok.add_argument('--dry-run', action='store_true')
 
   args = parser.parse_args(argv)

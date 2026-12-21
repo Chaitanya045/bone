@@ -1,0 +1,15 @@
+diff --git a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java
+index bda8d2b45a65818b4d7256470b749eb0ac0cd971..b8f273ab2d4c828a1a63206d1abd18ea3239d82e 100644
+--- a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java
++++ b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java
+@@ -46,8 +46,7 @@ public class WebContentsThemeClient {
+         Profile profile = Profile.fromWebContents(webContents);
+         if (profile == null) return false;
+ 
+-        return isNightModeEnabled(webContents)
+-                && WebContentsDarkModeController.isEnabledForUrl(
+-                        profile, webContents.getVisibleUrl());
++        return WebContentsDarkModeController.isEnabledForUrl(
++                profile, webContents.getVisibleUrl());
+     }
+ }

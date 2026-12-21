@@ -23,6 +23,7 @@ public final class BoneBar {
     private BoneBar() {}
 
     public static final float PILL_DP = 54;
+    public static final float DOCKED_EXTRA_DP = 10;
     public static final float ROW_TOP_DP = 4;
     public static final float GESTURE_MARGIN_DP = 16;
 
@@ -36,9 +37,11 @@ public final class BoneBar {
 
     private static final class Host {
         @Nullable Runnable onColorChanged;
+        @Nullable Runnable onHeightChanged;
         int pillColor;
         boolean searchVisible;
         boolean incognito;
+        boolean manualHidden;
     }
 
     private static final WeakHashMap<View, Host> sHosts = new WeakHashMap<>();
@@ -61,6 +64,34 @@ public final class BoneBar {
     public static boolean showsAccountButton() { return false; }
     public static boolean showsTabGroupStrip() { return false; }
 
+    /**
+     * Reserved bottom viewport height (above the system navigation chin) so webpages never
+     * render underneath Bone's docked bottom bar; drops to 0 only when manually hidden.
+     */
+    public static int bottomReservedHeightPx(Context ctx, int fallbackHeight) {
+        Host h = hostFor(ctx);
+        if (h == null) return fallbackHeight;
+        if (h.manualHidden) return 0;
+        return Math.round((PILL_DP + DOCKED_EXTRA_DP) * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    public static void setManualHidden(Context ctx, boolean hidden) {
+        Host h = hostFor(ctx);
+        if (h == null || h.manualHidden == hidden) return;
+        h.manualHidden = hidden;
+        if (h.onHeightChanged != null) h.onHeightChanged.run();
+    }
+
+    public static boolean isManualHidden(Context ctx) {
+        Host h = hostFor(ctx);
+        return h != null && h.manualHidden;
+    }
+
+    public static void registerHeightRefresher(Context ctx, @Nullable Runnable refresher) {
+        Host h = hostFor(ctx);
+        if (h != null) h.onHeightChanged = refresher;
+    }
+
     public static void registerToolbar(ViewGroup tb) {
         if (sHosts.containsKey(tb)) return;
         sHosts.put(tb, new Host());
@@ -69,7 +100,7 @@ public final class BoneBar {
 
     public static void unregisterToolbar(View tb) {
         Host h = sHosts.remove(tb);
-        if (h != null) h.onColorChanged = null;
+        if (h != null) { h.onColorChanged = null; h.onHeightChanged = null; }
     }
 
     public static int toolbarVisibility(View tb, int req) {

@@ -61,6 +61,9 @@ jobs:
       repo_hash: ${{ steps.check.outputs.repo_hash }}
       fail_check: ${{ steps.check.outputs.fail_check }}
       fail_reason: ${{ steps.check.outputs.fail_reason }}
+      nightly_tag: ${{ steps.ver.outputs.tag }}
+      version_name: ${{ steps.ver.outputs.version_name }}
+      version_code: ${{ steps.ver.outputs.version_code }}
     steps:
       - name: Checkout (SHA-256 compatible)
         env:
@@ -93,6 +96,14 @@ jobs:
           if [[ -n $TARGET ]]; then args+=(--target "$TARGET"); fi
           python3 -I scripts/ci/chromium_releases.py "${args[@]}"
 
+      - name: Resolve Bone nightly version
+        id: ver
+        if: steps.check.outputs.build == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I scripts/version.py nightly --from-github --format github-output
+
   build:
     name: Build ARM64 APK (${{ needs.check.outputs.target_version }})
     needs: [check]
@@ -106,6 +117,8 @@ jobs:
       ref: ${{ github.sha }}
       keep_base: true
       chromium_version: ${{ needs.check.outputs.target_version }}
+      version_name: ${{ needs.check.outputs.version_name }}
+      version_code: ${{ needs.check.outputs.version_code }}
 
   publish:
     name: Bump CHROMIUM_VERSION and release nightly
@@ -124,6 +137,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.check.outputs.nightly_tag }}
+      VERSION_NAME: ${{ needs.check.outputs.version_name }}
       BUILT_SHA: ${{ needs.build.outputs.sha }}
       TARGET_VERSION: ${{ needs.check.outputs.target_version }}
       SHA256: ${{ needs.build.outputs.sha256 }}
@@ -196,26 +211,29 @@ jobs:
               sleep $((n * 10))
             done
           }
-          title="Bone nightly ($(date -u +%Y-%m-%d), Chromium $TARGET_VERSION)"
+          title="Bone $TAG (Chromium $TARGET_VERSION)"
           cat > notes.md <<EOF
-          Bone nightly Android ARM64 auto-update on Chromium \`$TARGET_VERSION\` (built from \`${BUILT_SHA:0:12}\`) by [this run]($RUN_URL).
+          Bone nightly \`$VERSION_NAME\` Android ARM64 auto-update on Chromium \`$TARGET_VERSION\` (built from \`${BUILT_SHA:0:12}\`) by [this run]($RUN_URL).
 
           - **APK:** \`bone-arm64-v8a.apk\` (Android 15+, ARM64)
           - **SHA-256:** \`$SHA256\`
           EOF
-          if gh release view nightly >/dev/null 2>&1; then
-            retry gh release delete nightly --yes --cleanup-tag
-          fi
-          retry gh release create nightly bone-arm64-v8a.apk SHA256SUMS.txt \
+          retry gh release create "$TAG" bone-arm64-v8a.apk SHA256SUMS.txt \
             --target "$RELEASE_TARGET" --prerelease --latest=false \
             --title "$title" \
             --notes-file notes.md
+          for old_tag in $(gh release list --limit 30 --json tagName,isPrerelease \
+              --jq ".[] | select(.isPrerelease and .tagName != \"$TAG\" and (.tagName | test(\"^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+-nightly[0-9]+$|^nightly$\"))) | .tagName" 2>/dev/null || true); do
+            echo "Pruning older nightly prerelease: $old_tag"
+            gh release delete "$old_tag" --yes --cleanup-tag || true
+          done
 
       - name: Update tracking issue
         run: |
           cd repo
           python3 -I scripts/ci/chromium_releases.py record-success \
-            --version "$TARGET_VERSION"
+            --version "$TARGET_VERSION" \
+            --nightly-tag "$TAG"
 
   report:
     name: Verify status and notify on failure

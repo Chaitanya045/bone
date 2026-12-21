@@ -30,6 +30,8 @@ import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceGroup;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.chromium.base.version_info.VersionInfo;
+import org.chromium.bone.shell.BoneControlCenter;
 import org.chromium.bone.switcher.BonePinStore;
 import org.chromium.bone.ui.BoneIconDrawable.Glyph;
 import org.chromium.bone.ui.BoneMenu;
@@ -40,17 +42,21 @@ import org.chromium.build.annotations.NullMarked;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.R;
 import org.chromium.chrome.browser.app.ChromeActivity;
+import org.chromium.chrome.browser.browsing_data.BrowsingDataBridge;
+import org.chromium.chrome.browser.browsing_data.BrowsingDataType;
+import org.chromium.chrome.browser.browsing_data.TimePeriod;
 import org.chromium.chrome.browser.night_mode.NightModeUtils;
 import org.chromium.chrome.browser.night_mode.ThemeType;
+import org.chromium.chrome.browser.night_mode.WebContentsDarkModeController;
 import org.chromium.chrome.browser.preferences.Pref;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.search_engines.TemplateUrlServiceFactory;
 import org.chromium.chrome.browser.settings.ChromeBaseSettingsFragment;
 import org.chromium.chrome.browser.settings.SettingsActivity;
-import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
 import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
-import org.chromium.components.browser_ui.settings.SettingsNavigation.SettingsFragment;
 import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
+import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
+import org.chromium.components.content_settings.ContentSettingsType;
 import org.chromium.components.prefs.PrefService;
 import org.chromium.components.search_engines.TemplateUrl;
 import org.chromium.components.search_engines.TemplateUrlService;
@@ -63,7 +69,10 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
-/** Bone Settings curation, Obsidian/Alabaster canvas harmonization, and native spring pickers. */
+/**
+ * Bone Settings: 100% in-card Settings, Site Permissions, and Clear Browsing Data pages
+ * (zero drops into uncurated Chromium Settings), plus legacy Chromium Settings harmonization.
+ */
 @NullMarked
 public final class BoneSettings {
     private BoneSettings() {}
@@ -72,6 +81,7 @@ public final class BoneSettings {
     private static final String PRIVACY = "org.chromium.chrome.browser.privacy.settings.PrivacySettings";
     private static final String TABS = "org.chromium.chrome.browser.tasks.tab_management.TabsSettings";
     private static final String APPEARANCE = "org.chromium.chrome.browser.appearance.settings.AppearanceSettingsFragment";
+    private static final String ABOUT = "org.chromium.chrome.browser.about_settings.AboutChromeSettings";
     private static final String SEARCH_EMPTY = "org.chromium.chrome.browser.settings.search.EmptyFragment";
     private static final String SEARCH_SUGGESTIONS = "bone_search_suggestions";
     private static final String AUTO_CLOSE_TABS = "bone_auto_close_inactive_tabs";
@@ -84,20 +94,27 @@ public final class BoneSettings {
             Map.entry(PRIVACY, new String[] {"privacy_guide", "safe_browsing", "password_leak_detection", "javascript_optimizer", "sync_and_services_link"}),
             Map.entry("org.chromium.chrome.browser.about_settings.LegalInformationSettings",
                     new String[] {"google_terms_of_service", "chrome_additional_terms_of_service", "privacy_policy"}),
-            Map.entry("org.chromium.chrome.browser.autofill.settings.AutofillAndPasswordsFragment",
-                    new String[] {"autofill_and_passwords_gpm", "autofill_and_passwords_identity_docs", "autofill_and_passwords_travel", "autofill_and_passwords_shopping", "autofill_and_passwords_personal_context"}),
-            Map.entry("org.chromium.chrome.browser.autofill.settings.AutofillPaymentMethodsFragment",
-                    new String[] {"card_benefits", "payment_apps", "loyalty_cards", "wallet_reminder_notice"}),
-            Map.entry("org.chromium.chrome.browser.autofill.settings.AutofillProfilesFragment",
-                    new String[] {"autofill_email_verification_section", "autofill_email_verification_enabled", "autofill_email_verification_info", "autofill_email_verification_empty"}),
-            Map.entry("org.chromium.chrome.browser.autofill.settings.options.AutofillOptionsFragment",
-                    new String[] {"autofill_ai_category", "autofill_ai_switch", "autofill_ai_authentication_switch"}),
             Map.entry(TABS, new String[] {"auto_open_synced_tab_groups_switch", "archive_settings_entrypoint"}),
             Map.entry(APPEARANCE, new String[] {"toolbar_shortcut", "address_bar", "bottom_bar_switch", "glic_bottom_bar_button_switch"}),
             Map.entry("org.chromium.chrome.browser.language.settings.LanguageSettings",
                     new String[] {"translation_settings_section", "translate_switch", "translation_advanced_settings_section", "translate_settings_target_language", "translate_settings_always_languages", "translate_settings_never_languages"}));
 
     public static boolean hidesHelp() { return true; }
+
+    public static String versionLabel(Context ctx) {
+        String bone = "";
+        try {
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            if (pi != null && !TextUtils.isEmpty(pi.versionName)) bone = pi.versionName;
+        } catch (Exception ignored) {}
+        String chromium = VersionInfo.getProductVersion();
+        if (!TextUtils.isEmpty(bone) && !TextUtils.isEmpty(chromium) && !bone.equals(chromium)) {
+            return "Bone " + bone + " · Chromium " + chromium;
+        }
+        if (!TextUtils.isEmpty(bone)) return "Bone " + bone;
+        if (!TextUtils.isEmpty(chromium)) return "Bone · Chromium " + chromium;
+        return "Bone";
+    }
 
     public static FragmentManager.FragmentLifecycleCallbacks pruner() {
         return new FragmentManager.FragmentLifecycleCallbacks() {
@@ -169,17 +186,14 @@ public final class BoneSettings {
                 if (p != null && p.isVisible()) { p.setVisible(false); changed = true; }
             }
         }
+        if (ABOUT.equals(name)) {
+            Preference p = page.findPreference("application_version");
+            if (p != null) {
+                String lbl = versionLabel(page.getPreferenceManager().getContext());
+                if (!lbl.equals(p.getSummary())) { p.setSummary(lbl); changed = true; }
+            }
+        }
         if (PRIVACY.equals(name) && f instanceof ChromeBaseSettingsFragment s) changed |= addSearchSuggestions(s);
-        if (TABS.equals(name)) {
-            changed |= addActionPref(page, AUTO_CLOSE_TABS, "Auto-close inactive tabs",
-                    BonePinStore.autoCloseSummary(BonePinStore.getAutoCloseDays(page.getPreferenceManager().getContext())),
-                    (a, row) -> showAutoCloseSheet(a, row));
-        }
-        if (APPEARANCE.equals(name)) {
-            changed |= addActionPref(page, ACCENT_COLOR, "Accent color",
-                    BoneTheme.accent(page.getPreferenceManager().getContext()).label(),
-                    (a, row) -> showAccentPickerSheet(a, row));
-        }
         if (changed && f.getActivity() instanceof SettingsActivity sa) {
             sa.onPreferencesUpdated(page);
         }
@@ -204,119 +218,6 @@ public final class BoneSettings {
         return true;
     }
 
-    private static boolean addActionPref(
-            PreferenceFragmentCompat page, String key, String title, String summary,
-            java.util.function.BiConsumer<Activity, Preference> onClick) {
-        if (page.findPreference(key) != null || page.getPreferenceScreen() == null) return false;
-        Context ctx = page.getPreferenceManager().getContext();
-        Preference row = new Preference(ctx);
-        row.setKey(key);
-        row.setTitle(title);
-        row.setSummary(summary);
-        row.setPersistent(false);
-        row.setOrder(0);
-        row.setOnPreferenceClickListener(p -> {
-            Activity a = page.getActivity();
-            if (a != null && !a.isFinishing() && !a.isDestroyed()) onClick.accept(a, row);
-            return true;
-        });
-        page.getPreferenceScreen().addPreference(row);
-        return true;
-    }
-
-    private static void showAccentPickerSheet(Activity a, Preference row) {
-        BoneTheme t = BoneTheme.resolve(a, false);
-        BoneTheme.Preset cur = BoneTheme.accent(a);
-        LinearLayout body = makePickerBody(a, t, "Accent color");
-        BoneSheetHost[] hostRef = new BoneSheetHost[1];
-
-        for (int r = 0; r < 2; r++) {
-            LinearLayout grid = BoneUiKit.row(a, Gravity.CENTER_VERTICAL);
-            for (int c = 0; c < 4 && r * 4 + c < BoneTheme.PRESETS.length; c++) {
-                BoneTheme.Preset preset = BoneTheme.PRESETS[r * 4 + c];
-                boolean sel = preset.id().equals(cur.id());
-                LinearLayout cell = BoneUiKit.col(a);
-                cell.setGravity(Gravity.CENTER_HORIZONTAL);
-                cell.setPadding(t.dp(4), t.dp(10), t.dp(4), t.dp(10));
-                cell.setBackground(BoneUiKit.ripple(Color.TRANSPARENT, 0, 0, t.dp(16), t.ripple));
-                cell.setClickable(true);
-                cell.setOnClickListener(v -> {
-                    BoneUiKit.hapticTick(v);
-                    BoneTheme.setAccent(a, preset.id());
-                    row.setSummary(preset.label());
-                    if (hostRef[0] != null) hostRef[0].dismissAnimated(null);
-                });
-
-                FrameLayout sw = new FrameLayout(a);
-                int fill = preset.isGlass() ? (t.dark ? 0xFF24242E : 0xFFE5E5EE) : preset.color();
-                sw.setBackground(BoneUiKit.oval(fill, sel ? t.ink : (preset.isGlass() ? t.handle : t.surfaceBorder),
-                        t.dp(sel ? 2.5f : 1.25f)));
-                if (sel) {
-                    int checkInk = preset.isGlass() ? t.ink : Color.WHITE;
-                    sw.addView(BoneUiKit.iconView(a, t, Glyph.CHECK, 18f, 2.2f, checkInk),
-                            new FrameLayout.LayoutParams(t.dp(20), t.dp(20), Gravity.CENTER));
-                }
-                LinearLayout.LayoutParams swLp = BoneUiKit.lp(t.dp(44), t.dp(44));
-                swLp.bottomMargin = t.dp(7);
-                cell.addView(sw, swLp);
-                TextView lbl = BoneUiKit.singleLine(a, preset.isGlass() ? "Glass" : preset.label(), 12f,
-                        sel ? t.ink : t.subInk, sel ? BoneTheme.TYPE_MEDIUM_BOLD : BoneTheme.TYPE_MEDIUM);
-                lbl.setGravity(Gravity.CENTER);
-                cell.addView(lbl);
-                grid.addView(cell, BoneUiKit.lpWeight(0, -2, 1f));
-            }
-            LinearLayout.LayoutParams rLp = BoneUiKit.lp(-1, -2);
-            if (r == 0) rLp.bottomMargin = t.dp(6);
-            body.addView(grid, rLp);
-        }
-        hostRef[0] = BoneSheetHost.showSimpleSheet(a, t, body);
-    }
-
-    private static void showAutoCloseSheet(Activity a, Preference row) {
-        BoneTheme t = BoneTheme.resolve(a, false);
-        int cur = BonePinStore.getAutoCloseDays(a);
-        LinearLayout body = makePickerBody(a, t, "Auto-close inactive tabs");
-        BoneSheetHost[] hostRef = new BoneSheetHost[1];
-        LinearLayout group = BoneUiKit.groupedCard(a, t);
-
-        for (int i = 0; i < BonePinStore.AUTO_CLOSE_CHOICES.length; i++) {
-            int days = BonePinStore.AUTO_CLOSE_CHOICES[i];
-            boolean sel = days == cur;
-            LinearLayout item = BoneUiKit.row(a, Gravity.CENTER_VERTICAL);
-            item.setMinimumHeight(t.dp(52));
-            item.setPaddingRelative(t.dp(16), t.dp(12), t.dp(16), t.dp(12));
-            item.setBackground(BoneUiKit.rippleRow(t.ripple));
-            item.setClickable(true);
-            item.setFocusable(true);
-            item.setOnClickListener(v -> {
-                BoneUiKit.hapticTick(v);
-                BonePinStore.setAutoCloseDays(a, days);
-                row.setSummary(BonePinStore.autoCloseSummary(days));
-                if (hostRef[0] != null) hostRef[0].dismissAnimated(null);
-            });
-            item.addView(BoneUiKit.text(a, BonePinStore.autoCloseShortLabel(days), 15f, t.ink,
-                    sel ? BoneTheme.TYPE_MEDIUM_BOLD : BoneTheme.TYPE_MEDIUM), BoneUiKit.lpWeight(0, -2, 1f));
-            if (sel) {
-                LinearLayout.LayoutParams ckLp = BoneUiKit.lp(t.dp(20), t.dp(20));
-                ckLp.setMarginStart(t.dp(12));
-                item.addView(BoneUiKit.iconView(a, t, Glyph.CHECK, 20f, 2.1f, BoneTheme.accentHighlight(a, t.dark, false)), ckLp);
-            }
-            group.addView(item, BoneUiKit.lp(-1, -2));
-            if (i < BonePinStore.AUTO_CLOSE_CHOICES.length - 1) group.addView(BoneUiKit.divider(a, t, t.dp(16)));
-        }
-        body.addView(group, BoneUiKit.lp(-1, -2));
-        hostRef[0] = BoneSheetHost.showSimpleSheet(a, t, body);
-    }
-
-    private static LinearLayout makePickerBody(Activity a, BoneTheme t, String titleText) {
-        LinearLayout body = BoneUiKit.col(a);
-        TextView title = BoneUiKit.text(a, titleText, 16.5f, t.ink, BoneTheme.TYPE_MEDIUM_BOLD);
-        LinearLayout.LayoutParams lp = BoneUiKit.lp(-1, -2);
-        lp.bottomMargin = t.dp(14);
-        body.addView(title, lp);
-        return body;
-    }
-
     public static void pruneIndex(SettingsIndexData index) {
         for (var e : HIDDEN.entrySet()) for (String k : e.getValue()) index.removeEntryForKey(e.getKey(), k);
         index.addEntryForKey(PRIVACY, SEARCH_SUGGESTIONS, R.string.improve_search_suggestions_title, R.string.improve_search_suggestions_summary);
@@ -324,17 +225,128 @@ public final class BoneSettings {
         index.addEntryForKey(APPEARANCE, ACCENT_COLOR, "Accent color", "Glass default or custom tint for Bone buttons and highlights");
     }
 
-    /** Native in-card Settings page mounted directly inside Control Center (same height & back slide). */
+    /** Native in-card Settings page mounted directly inside Control Center's multi-level PageStack. */
     public static BoneSheetHost.Page createPage(
             ChromeActivity ca, @Nullable Profile profile, Runnable onBack,
-            Consumer<@Nullable Runnable> dismissHost) {
-        return new SettingsPage(ca, profile, onBack, dismissHost);
+            Consumer<BoneSheetHost.Page> pushSubPage, Consumer<@Nullable Runnable> dismissHost) {
+        return new SettingsPage(ca, profile, onBack, pushSubPage, dismissHost);
     }
+
+    // -------------------------------------------------------------------------
+    // Shared in-card Settings UI builders
+    // -------------------------------------------------------------------------
+
+    private static LinearLayout buildSwitchRow(
+            Activity a, BoneTheme t, List<Runnable> accentRefreshers,
+            String title, String summary, boolean initial, boolean enabled, Consumer<Boolean> onToggle) {
+        LinearLayout row = BoneUiKit.row(a, Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(t.dp(56));
+        row.setPaddingRelative(t.dp(16), t.dp(10), t.dp(16), t.dp(10));
+        row.setBackground(BoneUiKit.rippleRow(t.ripple));
+        row.setEnabled(enabled);
+        row.setAlpha(enabled ? 1f : 0.45f);
+
+        LinearLayout col = BoneUiKit.col(a);
+        col.addView(BoneUiKit.singleLine(a, title, 15f, t.ink, BoneTheme.TYPE_MEDIUM));
+        col.addView(BoneUiKit.text(a, summary, 12.5f, t.subInk, BoneTheme.TYPE_REGULAR));
+        LinearLayout.LayoutParams cLp = BoneUiKit.lpWeight(0, -2, 1f);
+        cLp.setMarginEnd(t.dp(12));
+        row.addView(col, cLp);
+
+        int tw = t.dp(44), th = t.dp(26), knobSz = t.dp(20), inset = t.dp(3);
+        FrameLayout sw = new FrameLayout(a);
+        View knob = new View(a);
+        sw.addView(knob, new FrameLayout.LayoutParams(knobSz, knobSz, Gravity.CENTER_VERTICAL | Gravity.START));
+        row.addView(sw, BoneUiKit.lp(tw, th));
+
+        boolean[] checked = {initial};
+        Runnable sync = () -> {
+            boolean on = checked[0];
+            int onBg = BoneTheme.accentHighlight(a, t.dark, t.incognito);
+            sw.setBackground(BoneUiKit.roundedRect(
+                    on ? onBg : t.surfaceBg, on ? 0 : t.surfaceBorder, t.hairlinePx(), 999f * t.dp));
+            int knobColor = on && onBg == 0xFFF4F4F8 ? 0xFF141418 : Color.WHITE;
+            knob.setBackground(BoneUiKit.oval(knobColor, on ? 0 : t.surfaceBorder, on ? 0 : t.hairlinePx()));
+            knob.setTranslationX(on ? (tw - knobSz - inset) : inset);
+        };
+        accentRefreshers.add(sync);
+        sync.run();
+
+        row.setClickable(enabled);
+        if (enabled) {
+            row.setOnClickListener(v -> {
+                BoneUiKit.hapticTick(v);
+                checked[0] = !checked[0];
+                sync.run();
+                onToggle.accept(checked[0]);
+            });
+        }
+        return row;
+    }
+
+    private static LinearLayout buildSegmentedRow(
+            Activity a, BoneTheme t, List<Runnable> accentRefreshers,
+            String[] labels, int initialIdx, java.util.function.IntConsumer onPick) {
+        LinearLayout track = BoneUiKit.row(a, Gravity.CENTER_VERTICAL);
+        track.setBackground(BoneUiKit.roundedRect(t.surfaceBg, t.surfaceBorder, t.hairlinePx(), t.dp(12)));
+        int p = t.dp(3);
+        track.setPadding(p, p, p, p);
+
+        TextView[] btns = new TextView[labels.length];
+        int[] selected = {initialIdx};
+
+        Runnable sync = () -> {
+            int fill = BoneTheme.buttonFill(a, t.dark, t.incognito);
+            int stroke = BoneTheme.buttonStroke(a, t.dark, t.incognito);
+            int selInk = BoneTheme.iconOnButton(a, t.dark, t.incognito);
+            for (int i = 0; i < btns.length; i++) {
+                boolean sel = i == selected[0];
+                btns[i].setBackground(sel ? BoneUiKit.roundedRect(fill, stroke, t.hairlinePx(), t.dp(9)) : null);
+                btns[i].setTextColor(sel ? selInk : t.subInk);
+                btns[i].setTypeface(sel ? BoneTheme.TYPE_MEDIUM_BOLD : BoneTheme.TYPE_MEDIUM);
+            }
+        };
+        accentRefreshers.add(sync);
+
+        for (int i = 0; i < labels.length; i++) {
+            int idx = i;
+            TextView b = BoneUiKit.singleLine(a, labels[i], 12.5f, t.subInk, BoneTheme.TYPE_MEDIUM);
+            b.setGravity(Gravity.CENTER);
+            b.setClickable(true);
+            b.setOnClickListener(v -> {
+                if (selected[0] == idx) return;
+                BoneUiKit.hapticTick(v);
+                selected[0] = idx;
+                sync.run();
+                onPick.accept(idx);
+            });
+            btns[i] = b;
+            track.addView(b, BoneUiKit.lpWeight(0, -1, 1f));
+        }
+        sync.run();
+        return track;
+    }
+
+    private static void addSectionLabel(Activity a, BoneTheme t, LinearLayout parent, String text) {
+        TextView tv = BoneUiKit.singleLine(a, text, 11.5f, t.subInk, BoneTheme.TYPE_MEDIUM_BOLD);
+        tv.setLetterSpacing(0.06f);
+        LinearLayout.LayoutParams lp = BoneUiKit.lp(-1, -2);
+        lp.topMargin = parent.getChildCount() == 0 ? t.dp(4) : t.dp(14);
+        lp.bottomMargin = t.dp(6);
+        lp.setMarginStart(t.dp(4));
+        parent.addView(tv, lp);
+    }
+
+    // -------------------------------------------------------------------------
+    // Root In-Card Settings Page
+    // -------------------------------------------------------------------------
 
     private static final class SettingsPage implements BoneSheetHost.Page {
         private final ChromeActivity mActivity;
         private final @Nullable Profile mProfile;
         private final BoneTheme mTheme;
+        private final Runnable mOnBack;
+        private final Consumer<BoneSheetHost.Page> mPushSubPage;
         private final Consumer<@Nullable Runnable> mDismissHost;
         private final LinearLayout mRoot, mContent;
         private final ScrollView mScroll;
@@ -343,9 +355,11 @@ public final class BoneSettings {
 
         SettingsPage(
                 ChromeActivity ca, @Nullable Profile profile, Runnable onBack,
-                Consumer<@Nullable Runnable> dismissHost) {
+                Consumer<BoneSheetHost.Page> pushSubPage, Consumer<@Nullable Runnable> dismissHost) {
             mActivity = ca;
             mProfile = profile;
+            mOnBack = onBack;
+            mPushSubPage = pushSubPage;
             mDismissHost = dismissHost;
             mTheme = BoneTheme.resolve(ca, profile != null && profile.isOffTheRecord());
             mRoot = BoneUiKit.col(ca);
@@ -373,15 +387,26 @@ public final class BoneSettings {
             PrefService prefs = regProfile != null ? UserPrefs.get(regProfile) : null;
 
             // --- APPEARANCE ---
-            addSectionLabel("APPEARANCE");
+            addSectionLabel(mActivity, t, mContent, "APPEARANCE");
             LinearLayout appCard = BoneUiKit.groupedCard(mActivity, t);
             appCard.addView(buildThemeSection(), BoneUiKit.lp(-1, -2));
+            if (regProfile != null) {
+                appCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
+                appCard.addView(buildSwitchRow(
+                        mActivity, t, mAccentRefreshers,
+                        "Darken websites", "Global default (long-press Darken tile for per-site)",
+                        WebContentsDarkModeController.isGlobalUserSettingsEnabled(regProfile), true,
+                        v -> {
+                            WebContentsDarkModeController.setGlobalUserSettings(regProfile, v);
+                            BoneControlCenter.notifyAllTabsDarkenChanged(mActivity);
+                        }), BoneUiKit.lp(-1, -2));
+            }
             appCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
             appCard.addView(buildAccentSection(), BoneUiKit.lp(-1, -2));
-            mContent.addView(appCard, cardLp());
+            mContent.addView(appCard, BoneUiKit.lp(-1, -2));
 
             // --- SEARCH & TABS ---
-            addSectionLabel("SEARCH & TABS");
+            addSectionLabel(mActivity, t, mContent, "SEARCH & TABS");
             LinearLayout searchCard = BoneUiKit.groupedCard(mActivity, t);
             boolean hasItem = false;
             if (regProfile != null) {
@@ -391,6 +416,7 @@ public final class BoneSettings {
             if (prefs != null) {
                 if (hasItem) searchCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
                 searchCard.addView(buildSwitchRow(
+                        mActivity, t, mAccentRefreshers,
                         "Search suggestions", "Show query suggestions as you type",
                         prefs.getBoolean(Pref.SEARCH_SUGGEST_ENABLED),
                         !prefs.isManagedPreference(Pref.SEARCH_SUGGEST_ENABLED),
@@ -399,18 +425,30 @@ public final class BoneSettings {
             }
             if (hasItem) searchCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
             searchCard.addView(buildAutoCloseSection(), BoneUiKit.lp(-1, -2));
-            mContent.addView(searchCard, cardLp());
+            mContent.addView(searchCard, BoneUiKit.lp(-1, -2));
 
             // --- PRIVACY & BROWSER ---
-            addSectionLabel("PRIVACY & BROWSER");
+            addSectionLabel(mActivity, t, mContent, "PRIVACY & BROWSER");
             LinearLayout privCard = BoneUiKit.groupedCard(mActivity, t);
             boolean pItem = false;
             if (prefs != null) {
                 privCard.addView(buildSwitchRow(
+                        mActivity, t, mAccentRefreshers,
                         "Do Not Track", "Send a Do Not Track request with browsing traffic",
                         prefs.getBoolean(Pref.ENABLE_DO_NOT_TRACK),
                         !prefs.isManagedPreference(Pref.ENABLE_DO_NOT_TRACK),
                         v -> prefs.setBoolean(Pref.ENABLE_DO_NOT_TRACK, v)), BoneUiKit.lp(-1, -2));
+                pItem = true;
+            }
+            if (regProfile != null) {
+                if (pItem) privCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
+                privCard.addView(buildNavRow("Site permissions", "JavaScript, pop-ups, camera, mic, location",
+                        () -> mPushSubPage.accept(new SitePermissionsPage(mActivity, regProfile, mTheme, mOnBack))),
+                        BoneUiKit.lp(-1, -2));
+                privCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
+                privCard.addView(buildNavRow("Clear browsing data", "History, cookies, and cached files",
+                        () -> mPushSubPage.accept(new ClearDataPage(mActivity, regProfile, mTheme, mOnBack))),
+                        BoneUiKit.lp(-1, -2));
                 pItem = true;
             }
             if (pItem) privCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
@@ -419,23 +457,7 @@ public final class BoneSettings {
                     mActivity.startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
                 } catch (RuntimeException ignored) {}
             }), BoneUiKit.lp(-1, -2));
-            privCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
-            privCard.addView(buildNavRow("Clear browsing data", "History, cookies, and cached files",
-                    () -> openChromiumSettings(SettingsFragment.CLEAR_BROWSING_DATA)), BoneUiKit.lp(-1, -2));
-            mContent.addView(privCard, cardLp());
-
-            // --- ADVANCED ---
-            addSectionLabel("ADVANCED");
-            LinearLayout advCard = BoneUiKit.groupedCard(mActivity, t);
-            advCard.addView(buildNavRow("Site settings", "Permissions, cookies, and JavaScript",
-                    () -> openChromiumSettings(SettingsFragment.SITE)), BoneUiKit.lp(-1, -2));
-            advCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
-            advCard.addView(buildNavRow("Passwords & autofill", "Saved logins, payment methods, addresses",
-                    () -> openChromiumSettings(SettingsFragment.AUTOFILL_AND_PASSWORDS)), BoneUiKit.lp(-1, -2));
-            advCard.addView(BoneUiKit.divider(mActivity, t, t.dp(16)));
-            advCard.addView(buildNavRow("All browser settings", "Accessibility, languages, downloads, about",
-                    () -> openChromiumSettings(SettingsFragment.MAIN)), BoneUiKit.lp(-1, -2));
-            mContent.addView(advCard, cardLp());
+            mContent.addView(privCard, BoneUiKit.lp(-1, -2));
         }
 
         private LinearLayout buildThemeSection() {
@@ -453,7 +475,7 @@ public final class BoneSettings {
             int curIdx = 0;
             for (int i = 0; i < types.length; i++) if (types[i] == cur) { curIdx = i; break; }
 
-            box.addView(buildSegmentedRow(names, curIdx, idx -> {
+            box.addView(buildSegmentedRow(mActivity, t, mAccentRefreshers, names, curIdx, idx -> {
                 if (NightModeUtils.getThemeSetting() != types[idx]) {
                     mDismissHost.accept(() -> NightModeUtils.setThemeSetting(types[idx]));
                 }
@@ -600,102 +622,10 @@ public final class BoneSettings {
                 labels[i] = d <= 0 ? "Off" : (d + "d");
                 if (d == cur) curIdx = i;
             }
-            box.addView(buildSegmentedRow(labels, curIdx, idx ->
+            box.addView(buildSegmentedRow(mActivity, t, mAccentRefreshers, labels, curIdx, idx ->
                     BonePinStore.setAutoCloseDays(mActivity, BonePinStore.AUTO_CLOSE_CHOICES[idx])),
                     BoneUiKit.lp(-1, t.dp(38)));
             return box;
-        }
-
-        private LinearLayout buildSegmentedRow(String[] labels, int initialIdx, java.util.function.IntConsumer onPick) {
-            BoneTheme t = mTheme;
-            LinearLayout track = BoneUiKit.row(mActivity, Gravity.CENTER_VERTICAL);
-            track.setBackground(BoneUiKit.roundedRect(t.surfaceBg, t.surfaceBorder, t.hairlinePx(), t.dp(12)));
-            int p = t.dp(3);
-            track.setPadding(p, p, p, p);
-
-            TextView[] btns = new TextView[labels.length];
-            int[] selected = {initialIdx};
-
-            Runnable sync = () -> {
-                int fill = BoneTheme.buttonFill(mActivity, t.dark, t.incognito);
-                int stroke = BoneTheme.buttonStroke(mActivity, t.dark, t.incognito);
-                int selInk = BoneTheme.iconOnButton(mActivity, t.dark, t.incognito);
-                for (int i = 0; i < btns.length; i++) {
-                    boolean sel = i == selected[0];
-                    btns[i].setBackground(sel ? BoneUiKit.roundedRect(fill, stroke, t.hairlinePx(), t.dp(9)) : null);
-                    btns[i].setTextColor(sel ? selInk : t.subInk);
-                    btns[i].setTypeface(sel ? BoneTheme.TYPE_MEDIUM_BOLD : BoneTheme.TYPE_MEDIUM);
-                }
-            };
-            mAccentRefreshers.add(sync);
-
-            for (int i = 0; i < labels.length; i++) {
-                int idx = i;
-                TextView b = BoneUiKit.singleLine(mActivity, labels[i], 13f, t.subInk, BoneTheme.TYPE_MEDIUM);
-                b.setGravity(Gravity.CENTER);
-                b.setClickable(true);
-                b.setOnClickListener(v -> {
-                    if (selected[0] == idx) return;
-                    BoneUiKit.hapticTick(v);
-                    selected[0] = idx;
-                    sync.run();
-                    onPick.accept(idx);
-                });
-                btns[i] = b;
-                track.addView(b, BoneUiKit.lpWeight(0, -1, 1f));
-            }
-            sync.run();
-            return track;
-        }
-
-        private LinearLayout buildSwitchRow(
-                String title, String summary, boolean initial, boolean enabled, Consumer<Boolean> onToggle) {
-            BoneTheme t = mTheme;
-            LinearLayout row = BoneUiKit.row(mActivity, Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(t.dp(56));
-            row.setPaddingRelative(t.dp(16), t.dp(10), t.dp(16), t.dp(10));
-            row.setBackground(BoneUiKit.rippleRow(t.ripple));
-            row.setEnabled(enabled);
-            row.setAlpha(enabled ? 1f : 0.45f);
-
-            LinearLayout col = BoneUiKit.col(mActivity);
-            col.addView(BoneUiKit.singleLine(mActivity, title, 15f, t.ink, BoneTheme.TYPE_MEDIUM));
-            TextView sub = BoneUiKit.text(mActivity, summary, 12.5f, t.subInk, BoneTheme.TYPE_REGULAR);
-            col.addView(sub);
-            LinearLayout.LayoutParams cLp = BoneUiKit.lpWeight(0, -2, 1f);
-            cLp.setMarginEnd(t.dp(12));
-            row.addView(col, cLp);
-
-            // Clean Bone pill switch (44x26dp track + 20dp sliding knob).
-            int tw = t.dp(44), th = t.dp(26), knobSz = t.dp(20), inset = t.dp(3);
-            FrameLayout sw = new FrameLayout(mActivity);
-            View knob = new View(mActivity);
-            sw.addView(knob, new FrameLayout.LayoutParams(knobSz, knobSz, Gravity.CENTER_VERTICAL | Gravity.START));
-            row.addView(sw, BoneUiKit.lp(tw, th));
-
-            boolean[] checked = {initial};
-            Runnable sync = () -> {
-                boolean on = checked[0];
-                int onBg = BoneTheme.accentHighlight(mActivity, t.dark, t.incognito);
-                sw.setBackground(BoneUiKit.roundedRect(
-                        on ? onBg : t.surfaceBg, on ? 0 : t.surfaceBorder, t.hairlinePx(), 999f * t.dp));
-                int knobColor = on && onBg == 0xFFF4F4F8 ? 0xFF141418 : Color.WHITE;
-                knob.setBackground(BoneUiKit.oval(knobColor, on ? 0 : t.surfaceBorder, on ? 0 : t.hairlinePx()));
-                knob.setTranslationX(on ? (tw - knobSz - inset) : inset);
-            };
-            mAccentRefreshers.add(sync);
-            sync.run();
-
-            row.setClickable(enabled);
-            if (enabled) {
-                row.setOnClickListener(v -> {
-                    BoneUiKit.hapticTick(v);
-                    checked[0] = !checked[0];
-                    sync.run();
-                    onToggle.accept(checked[0]);
-                });
-            }
-            return row;
         }
 
         private LinearLayout buildNavRow(String title, String summary, Runnable onClick) {
@@ -716,32 +646,6 @@ public final class BoneSettings {
             return row;
         }
 
-        private void openChromiumSettings(@SettingsFragment int fragment) {
-            mDismissHost.accept(() -> SettingsNavigationFactory.createSettingsNavigation().startSettings(mActivity, fragment));
-        }
-
-        private void addSectionLabel(String text) {
-            TextView tv = BoneUiKit.singleLine(mActivity, text, 11.5f, mTheme.subInk, BoneTheme.TYPE_MEDIUM_BOLD);
-            tv.setLetterSpacing(0.06f);
-            LinearLayout.LayoutParams lp = BoneUiKit.lp(-1, -2);
-            lp.topMargin = mContent.getChildCount() == 0 ? mTheme.dp(4) : mTheme.dp(14);
-            lp.bottomMargin = mTheme.dp(6);
-            lp.setMarginStart(mTheme.dp(4));
-            mContent.addView(tv, lp);
-        }
-
-        private LinearLayout.LayoutParams cardLp() {
-            return BoneUiKit.lp(-1, -2);
-        }
-
-        private static String versionLabel(Context ctx) {
-            try {
-                PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-                if (pi != null && !TextUtils.isEmpty(pi.versionName)) return "Bone " + pi.versionName;
-            } catch (Exception ignored) {}
-            return "Bone";
-        }
-
         @Override public View view() { return mRoot; }
         @Override public ScrollView scrollView() { return mScroll; }
         @Override public void setBottomPadding(int bottomPx) {
@@ -752,6 +656,177 @@ public final class BoneSettings {
         }
         @Override public void destroy() {
             if (mActiveMenu != null) { mActiveMenu.dismiss(); mActiveMenu = null; }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Native In-Card Site Permissions Sub-Page
+    // -------------------------------------------------------------------------
+
+    private static final class SitePermissionsPage implements BoneSheetHost.Page {
+        private final BoneTheme mTheme;
+        private final LinearLayout mRoot, mContent;
+        private final ScrollView mScroll;
+
+        SitePermissionsPage(ChromeActivity ca, Profile regProfile, BoneTheme theme, Runnable onBack) {
+            mTheme = theme;
+            mRoot = BoneUiKit.col(ca);
+            TextView[] subRef = new TextView[1];
+            mRoot.addView(BoneUiKit.sheetHeader(ca, theme, "Site permissions", subRef, true, onBack), BoneUiKit.lp(-1, -2));
+            if (subRef[0] != null) subRef[0].setText("Default permissions for websites");
+
+            mScroll = new ScrollView(ca);
+            mScroll.setFillViewport(true);
+            mScroll.setVerticalScrollBarEnabled(false);
+            mScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+            mContent = BoneUiKit.col(ca);
+            mContent.setPadding(0, theme.dp(4), 0, theme.dp(24));
+            mScroll.addView(mContent, new FrameLayout.LayoutParams(-1, -2));
+            mRoot.addView(mScroll, BoneUiKit.lpWeight(-1, 0, 1f));
+
+            List<Runnable> refreshers = new ArrayList<>();
+            addSectionLabel(ca, theme, mContent, "CONTENT");
+            LinearLayout contentCard = BoneUiKit.groupedCard(ca, theme);
+            addPermSwitch(ca, theme, regProfile, refreshers, contentCard, false,
+                    ContentSettingsType.JAVASCRIPT, "JavaScript", "Allow sites to run scripts");
+            addPermSwitch(ca, theme, regProfile, refreshers, contentCard, true,
+                    ContentSettingsType.POPUPS, "Pop-ups & redirects", "Allow sites to open pop-ups");
+            mContent.addView(contentCard, BoneUiKit.lp(-1, -2));
+
+            addSectionLabel(ca, theme, mContent, "SENSORS & PROMPTS");
+            LinearLayout permCard = BoneUiKit.groupedCard(ca, theme);
+            addPermSwitch(ca, theme, regProfile, refreshers, permCard, false,
+                    ContentSettingsType.GEOLOCATION, "Location", "Ask before accessing your location");
+            addPermSwitch(ca, theme, regProfile, refreshers, permCard, true,
+                    ContentSettingsType.MEDIASTREAM_CAMERA, "Camera", "Ask before using your camera");
+            addPermSwitch(ca, theme, regProfile, refreshers, permCard, true,
+                    ContentSettingsType.MEDIASTREAM_MIC, "Microphone", "Ask before using your microphone");
+            addPermSwitch(ca, theme, regProfile, refreshers, permCard, true,
+                    ContentSettingsType.NOTIFICATIONS, "Notifications", "Ask before sending notifications");
+            mContent.addView(permCard, BoneUiKit.lp(-1, -2));
+        }
+
+        private static void addPermSwitch(
+                Activity a, BoneTheme t, Profile p, List<Runnable> refreshers, LinearLayout card,
+                boolean div, @ContentSettingsType.EnumType int type, String title, String summary) {
+            if (div) card.addView(BoneUiKit.divider(a, t, t.dp(16)));
+            boolean on = WebsitePreferenceBridge.isContentSettingEnabled(p, type);
+            boolean enabled = !WebsitePreferenceBridge.isContentSettingManaged(p, type);
+            card.addView(buildSwitchRow(a, t, refreshers, title, summary, on, enabled,
+                    v -> WebsitePreferenceBridge.setContentSettingEnabled(p, type, v)),
+                    BoneUiKit.lp(-1, -2));
+        }
+
+        @Override public View view() { return mRoot; }
+        @Override public ScrollView scrollView() { return mScroll; }
+        @Override public void setBottomPadding(int bottomPx) {
+            mContent.setPadding(mContent.getPaddingLeft(), mTheme.dp(4), mContent.getPaddingRight(), bottomPx);
+        }
+        @Override public void setHorizontalPadding(int leftPx, int rightPx) {
+            mRoot.setPadding(leftPx, 0, rightPx, 0);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Native In-Card Clear Browsing Data Sub-Page
+    // -------------------------------------------------------------------------
+
+    private static final class ClearDataPage implements BoneSheetHost.Page {
+        private final BoneTheme mTheme;
+        private final LinearLayout mRoot, mContent;
+        private final ScrollView mScroll;
+        private int mTimePeriod = TimePeriod.LAST_HOUR;
+        private boolean mClearHistory = true, mClearCookies = true, mClearCache = true;
+
+        ClearDataPage(ChromeActivity ca, Profile regProfile, BoneTheme theme, Runnable onBack) {
+            mTheme = theme;
+            mRoot = BoneUiKit.col(ca);
+            TextView[] subRef = new TextView[1];
+            mRoot.addView(BoneUiKit.sheetHeader(ca, theme, "Clear browsing data", subRef, true, onBack), BoneUiKit.lp(-1, -2));
+            if (subRef[0] != null) subRef[0].setText("Remove local history, cookies, and cache");
+
+            mScroll = new ScrollView(ca);
+            mScroll.setFillViewport(true);
+            mScroll.setVerticalScrollBarEnabled(false);
+            mScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+            mContent = BoneUiKit.col(ca);
+            mContent.setPadding(0, theme.dp(4), 0, theme.dp(24));
+            mScroll.addView(mContent, new FrameLayout.LayoutParams(-1, -2));
+            mRoot.addView(mScroll, BoneUiKit.lpWeight(-1, 0, 1f));
+
+            List<Runnable> refreshers = new ArrayList<>();
+            int[] periods = {TimePeriod.LAST_15_MINUTES, TimePeriod.LAST_HOUR, TimePeriod.LAST_DAY, TimePeriod.LAST_WEEK, TimePeriod.ALL_TIME};
+            String[] labels = {"15m", "1h", "24h", "7d", "All"};
+
+            addSectionLabel(ca, theme, mContent, "TIME RANGE");
+            LinearLayout rangeCard = BoneUiKit.groupedCard(ca, theme);
+            LinearLayout rangePad = BoneUiKit.col(ca);
+            rangePad.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
+            rangePad.addView(buildSegmentedRow(ca, theme, refreshers, labels, 1, idx -> mTimePeriod = periods[idx]),
+                    BoneUiKit.lp(-1, theme.dp(38)));
+            rangeCard.addView(rangePad, BoneUiKit.lp(-1, -2));
+            mContent.addView(rangeCard, BoneUiKit.lp(-1, -2));
+
+            addSectionLabel(ca, theme, mContent, "DATA TO CLEAR");
+            LinearLayout dataCard = BoneUiKit.groupedCard(ca, theme);
+            TextView[] clearBtnRef = new TextView[1];
+            Runnable syncBtn = () -> {
+                if (clearBtnRef[0] == null) return;
+                boolean any = mClearHistory || mClearCookies || mClearCache;
+                clearBtnRef[0].setEnabled(any);
+                clearBtnRef[0].setAlpha(any ? 1f : 0.4f);
+            };
+            dataCard.addView(buildSwitchRow(ca, theme, refreshers,
+                    "Browsing history", "Visited pages and search entries", true, true,
+                    v -> { mClearHistory = v; syncBtn.run(); }), BoneUiKit.lp(-1, -2));
+            dataCard.addView(BoneUiKit.divider(ca, theme, theme.dp(16)));
+            dataCard.addView(buildSwitchRow(ca, theme, refreshers,
+                    "Cookies & site data", "Signs you out of most websites", true, true,
+                    v -> { mClearCookies = v; syncBtn.run(); }), BoneUiKit.lp(-1, -2));
+            dataCard.addView(BoneUiKit.divider(ca, theme, theme.dp(16)));
+            dataCard.addView(buildSwitchRow(ca, theme, refreshers,
+                    "Cached images & files", "Frees storage; pages reload fresh", true, true,
+                    v -> { mClearCache = v; syncBtn.run(); }), BoneUiKit.lp(-1, -2));
+            mContent.addView(dataCard, BoneUiKit.lp(-1, -2));
+
+            TextView clearBtn = BoneUiKit.singleLine(ca, "Clear browsing data", 15f, Color.WHITE, BoneTheme.TYPE_MEDIUM_BOLD);
+            clearBtn.setGravity(Gravity.CENTER);
+            clearBtn.setClickable(true);
+            clearBtn.setBackground(BoneUiKit.ripple(theme.destructive, 0, 0, theme.dp(14), theme.ripple));
+            clearBtnRef[0] = clearBtn;
+            clearBtn.setOnClickListener(v -> {
+                List<Integer> types = new ArrayList<>();
+                if (mClearHistory) types.add(BrowsingDataType.HISTORY);
+                if (mClearCookies) types.add(BrowsingDataType.SITE_DATA);
+                if (mClearCache) types.add(BrowsingDataType.CACHE);
+                if (types.isEmpty()) return;
+                BoneUiKit.hapticTick(v);
+                int[] arr = new int[types.size()];
+                for (int i = 0; i < types.size(); i++) arr[i] = types.get(i);
+                clearBtn.setEnabled(false);
+                clearBtn.setText("Clearing…");
+                BrowsingDataBridge.getForProfile(regProfile).clearBrowsingData(() -> {
+                    if (ca.isActivityFinishingOrDestroyed()) return;
+                    clearBtn.setEnabled(true);
+                    clearBtn.setText("Clear browsing data");
+                    BoneBrowser.showSnackbarFrom(ca, "Browsing data cleared");
+                    onBack.run();
+                }, arr, mTimePeriod);
+            });
+            LinearLayout.LayoutParams bLp = BoneUiKit.lp(-1, theme.dp(48));
+            bLp.topMargin = theme.dp(16);
+            mContent.addView(clearBtn, bLp);
+        }
+
+        @Override public View view() { return mRoot; }
+        @Override public ScrollView scrollView() { return mScroll; }
+        @Override public void setBottomPadding(int bottomPx) {
+            mContent.setPadding(mContent.getPaddingLeft(), mTheme.dp(4), mContent.getPaddingRight(), bottomPx);
+        }
+        @Override public void setHorizontalPadding(int leftPx, int rightPx) {
+            mRoot.setPadding(leftPx, 0, rightPx, 0);
         }
     }
 }
