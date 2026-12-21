@@ -159,12 +159,9 @@ jobs:
           - **SHA-256:** \`$SHA256\`
           EOF
           if gh release view nightly >/dev/null 2>&1; then
-            retry gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$SHA" -F force=true
-            retry gh release upload nightly bone-arm64-v8a.apk SHA256SUMS.txt --clobber
-            retry gh release edit nightly --prerelease --latest=false --title "$title" --notes-file notes.md
-          else
-            retry gh release create nightly bone-arm64-v8a.apk SHA256SUMS.txt \
-              --target "$SHA" --prerelease --latest=false \
-              --title "$title" \
-              --notes-file notes.md
+            retry gh release delete nightly --yes --cleanup-tag
           fi
+          retry gh release create nightly bone-arm64-v8a.apk SHA256SUMS.txt \
+            --target "$SHA" --prerelease --latest=false \
+            --title "$title" \
+            --notes-file notes.md
